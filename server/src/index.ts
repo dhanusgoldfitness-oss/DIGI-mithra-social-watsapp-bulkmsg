@@ -1,6 +1,7 @@
 import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {summarize,type RecipientRow} from "./analytics.js";
 import {parseDate} from "./dates.js";
+import {isAllowedUser,parseAllowed} from "./access.js";
 import {dueContacts,inSendWindow,istToday,type ContactDates} from "./automation.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
@@ -34,8 +35,8 @@ async function auth(req:AuthRequest,res:Response,next:NextFunction){
  const token=req.header("authorization")?.replace(/^Bearer\s+/i,"");
  if(!token)return res.status(401).json({error:"Missing bearer token"});
  const {data,error}=await supabase.auth.getUser(token);
- if(error||!data.user||data.user.id!==process.env.OWNER_USER_ID)return res.status(403).json({error:"Owner access required"});
- req.ownerId=data.user.id;next();
+ if(error||!isAllowedUser(data?.user,process.env.OWNER_USER_ID,parseAllowed(process.env.ALLOWED_EMAILS)))return res.status(403).json({error:"Owner access required"});
+ req.ownerId=process.env.OWNER_USER_ID;next();
 }
 const phone=(v:unknown)=>String(v??"").replace(/[\s()-]/g,"");
 const contactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(8).max(20),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.boolean(),consent_source:z.string().trim().min(3).max(200),consent_at:z.string().datetime()});
