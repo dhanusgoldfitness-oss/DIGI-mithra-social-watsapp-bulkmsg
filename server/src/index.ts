@@ -15,7 +15,7 @@ for(const key of required) if(!process.env[key]) console.warn(`Missing environme
 const app=express();
 app.use(helmet());
 app.use(cors({origin:(process.env.WEB_ORIGIN??"").split(",").filter(Boolean),credentials:true}));
-app.use(express.json({limit:"2mb"}));
+app.use(express.json({limit:"2mb",verify:(req,_res,buf)=>{(req as any).rawBody=Buffer.from(buf);}}));
 const supabase=createClient(process.env.SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}});
 const redis=new IORedis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
 const queue=new Queue("gfk-whatsapp-delivery",{connection:redis});
@@ -42,7 +42,7 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
  let rows:any[]=[];try{const wb=XLSX.read(req.file.buffer,{type:"buffer"});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});}catch{return res.status(400).json({error:"Could not read spreadsheet"});}
  const valid:any[]=[],invalid:any[]=[];
  for(const [i,row] of rows.entries()){
-  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:new Date(row.consent_at??row["Consent Date"]??"").toISOString()});
+  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields"});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
   valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at});
@@ -85,7 +85,7 @@ app.post("/webhooks/whatsapp",express.raw({type:"application/json",limit:"2mb"})
  const expected="sha256="+crypto.createHmac("sha256",process.env.WHATSAPP_APP_SECRET!).update(req.body).digest("hex");
  const a=Buffer.from(signature),b=Buffer.from(expected);
  if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.sendStatus(401);
- let payload:any;try{payload=JSON.parse(req.body.toString("utf8"));}catch{return res.sendStatus(400);}
+ const payload:any=req.body;
  const changes=payload?.entry?.flatMap((e:any)=>e.changes??[])??[];
  for(const change of changes){for(const status of change.value?.statuses??[]){await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:status.timestamp,payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});await supabase.from("gfk_campaign_recipients").update({status:status.status,updated_at:new Date().toISOString()}).eq("provider_message_id",status.id);}}
  res.sendStatus(200);
