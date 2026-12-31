@@ -1,5 +1,7 @@
 import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {summarize,type RecipientRow} from "./analytics.js";
+import {parseDate} from "./dates.js";
+import {dueContacts,inSendWindow,istToday,type ContactDates} from "./automation.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
 import {isKnownStatus,overwritable,statusError} from "./status.js";
@@ -204,6 +206,96 @@ app.get("/api/analytics",auth,async(req:AuthRequest,res)=>{
   res.json({days,...summarize(rows,camps??[]),optouts:optouts??0,replies:replies??0});
  }catch(e:any){res.status(500).json({error:e.message});}
 });
+/* ---------- birthdays and membership expiry ---------- */
+app.get("/api/dates",auth,async(req:AuthRequest,res)=>{
+ try{
+  const rows=await allRows<any>((f,t)=>supabase.from("gfk_contacts").select("id,display_name,phone_e164,language,whatsapp_opt_in,opted_out_at,birth_date,membership_expires_on").eq("owner_id",req.ownerId!).order("id").range(f,t));
+  res.json({data:rows.slice(0,5000),total:rows.length});
+ }catch(e:any){res.status(500).json({error:e.message});}
+});
+app.post("/api/contacts/dates",auth,async(req:AuthRequest,res)=>{
+ const d=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+ const p=z.object({id:z.string().uuid(),birth_date:d,membership_expires_on:d}).safeParse(req.body);
+ if(!p.success||(p.data.birth_date&&!parseDate(p.data.birth_date))||(p.data.membership_expires_on&&!parseDate(p.data.membership_expires_on)))return res.status(400).json({error:"Enter valid dates"});
+ const patch:Record<string,unknown>={updated_at:new Date().toISOString()};
+ if(p.data.birth_date!==undefined)patch.birth_date=p.data.birth_date;
+ if(p.data.membership_expires_on!==undefined)patch.membership_expires_on=p.data.membership_expires_on;
+ const {error}=await supabase.from("gfk_contacts").update(patch).eq("owner_id",req.ownerId!).eq("id",p.data.id);
+ if(error)return res.status(500).json({error:error.message});res.json({saved:true});
+});
+
+/* ---------- automation rules (sending is off unless AUTOMATION_ENABLED=true) ---------- */
+const MAX_AUTO_RECIPIENTS=200;
+const ruleBody=z.object({name:z.string().trim().min(3).max(80),kind:z.enum(["birthday","renewal"]),template_name:z.string().trim().min(1),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),language:z.enum(["en","kn"]),days_before:z.number().int().min(0).max(60).default(0),
+ template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).default([])});
+async function contactsForRules(ownerId:string){return allRows<ContactDates>((f,t)=>supabase.from("gfk_contacts").select("id,language,whatsapp_opt_in,opted_out_at,birth_date,membership_expires_on").eq("owner_id",ownerId).eq("whatsapp_opt_in",true).is("opted_out_at",null).order("id").range(f,t));}
+app.get("/api/automation",auth,async(req:AuthRequest,res)=>{
+ const {data,error}=await supabase.from("gfk_automation_rules").select("*").eq("owner_id",req.ownerId!).order("created_at",{ascending:false});
+ if(error)return res.status(500).json({error:error.message});
+ res.json({engine_on:process.env.AUTOMATION_ENABLED==="true",dry_run:process.env.DRY_RUN==="true",data});
+});
+app.post("/api/automation",auth,async(req:AuthRequest,res)=>{
+ const p=ruleBody.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Check the rule fields",details:p.error.flatten()});
+ const {data,error}=await supabase.from("gfk_automation_rules").insert({...p.data,owner_id:req.ownerId,enabled:false}).select().single();
+ if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
+});
+app.post("/api/automation/toggle",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({id:z.string().uuid(),enabled:z.boolean()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid request"});
+ const {error}=await supabase.from("gfk_automation_rules").update({enabled:p.data.enabled}).eq("owner_id",req.ownerId!).eq("id",p.data.id);
+ if(error)return res.status(500).json({error:error.message});res.json({enabled:p.data.enabled});
+});
+app.post("/api/automation/delete",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({id:z.string().uuid()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid request"});
+ const {error}=await supabase.from("gfk_automation_rules").delete().eq("owner_id",req.ownerId!).eq("id",p.data.id);
+ if(error)return res.status(500).json({error:error.message});res.json({deleted:true});
+});
+/** Who would be messaged if the rule ran now. Sends nothing. */
+app.post("/api/automation/preview",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({id:z.string().uuid()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid request"});
+ const {data:rule}=await supabase.from("gfk_automation_rules").select("*").eq("owner_id",req.ownerId!).eq("id",p.data.id).maybeSingle();
+ if(!rule)return res.status(404).json({error:"Rule not found"});
+ try{
+  const due=dueContacts(rule,await contactsForRules(req.ownerId!),istToday(new Date()));
+  const {data:done}=due.length?await supabase.from("gfk_automation_runs").select("contact_id,run_key").eq("rule_id",rule.id).in("contact_id",due.map(d=>d.id)):{data:[]};
+  const seen=new Set((done??[]).map(r=>r.contact_id+"|"+r.run_key));
+  const fresh=due.filter(d=>!seen.has(d.id+"|"+d.run_key));
+  const {data:names}=fresh.length?await supabase.from("gfk_contacts").select("display_name,phone_e164").in("id",fresh.slice(0,10).map(f=>f.id)):{data:[]};
+  res.json({would_send:fresh.length,already_sent:due.length-fresh.length,over_limit:fresh.length>MAX_AUTO_RECIPIENTS,sample:names??[]});
+ }catch(e:any){res.status(500).json({error:e.message});}
+});
+
+/** Runs every enabled rule once. Each contact is claimed in gfk_automation_runs first, so a repeat run or a crash can never message the same person twice for the same occasion. */
+async function runAutomation(now=new Date()){
+ const ownerId=process.env.OWNER_USER_ID!;const today=istToday(now);
+ const {data:rules}=await supabase.from("gfk_automation_rules").select("*").eq("owner_id",ownerId).eq("enabled",true);
+ for(const rule of rules??[]){
+  let result="Nothing due today";
+  try{
+   const due=dueContacts(rule,await contactsForRules(ownerId),today);
+   if(due.length>MAX_AUTO_RECIPIENTS){result=`Skipped: ${due.length} contacts due, above the safety limit of ${MAX_AUTO_RECIPIENTS}. Check the dates or send manually.`;}
+   else if(due.length){
+    const {data:claimed,error:ce}=await supabase.from("gfk_automation_runs").upsert(due.map(d=>({rule_id:rule.id,contact_id:d.id,run_key:d.run_key})),{onConflict:"rule_id,contact_id,run_key",ignoreDuplicates:true}).select("contact_id");
+    if(ce)throw new Error(ce.message);
+    const ids=(claimed??[]).map(c=>c.contact_id);
+    if(ids.length){
+     const {data:camp,error:ie}=await supabase.from("gfk_campaigns").insert({owner_id:ownerId,name:`Auto: ${rule.name} ${today}`,template_name:rule.template_name,language:rule.language,category:"MARKETING",template_language_code:rule.template_language_code,template_params:rule.template_params,status:"draft"}).select().single();
+     if(ie||!camp)throw new Error(ie?.message??"Could not create campaign");
+     const {error:re}=await supabase.from("gfk_campaign_recipients").insert(ids.map(id=>({owner_id:ownerId,campaign_id:camp.id,contact_id:id,status:"queued"})));
+     if(re)throw new Error("Could not add recipients: "+re.message);
+     await supabase.from("gfk_automation_runs").update({campaign_id:camp.id}).eq("rule_id",rule.id).in("contact_id",ids);
+     await supabase.from("gfk_campaigns").update({status:"ready",recipient_count:ids.length}).eq("id",camp.id);
+     await queue.add("dispatch-campaign",{campaignId:camp.id,ownerId},{jobId:`campaign-${camp.id}`,attempts:3,backoff:{type:"exponential",delay:5000},removeOnComplete:1000,removeOnFail:5000});
+     result=`Queued ${ids.length} message${ids.length===1?"":"s"}`;
+    }else result="Already sent for today";
+   }
+  }catch(e:any){result="Error: "+String(e?.message??e).slice(0,200);console.error("automation",rule.id,result);}
+  await supabase.from("gfk_automation_rules").update({last_run_at:now.toISOString(),last_result:result}).eq("id",rule.id);
+ }
+}
+if(process.env.AUTOMATION_ENABLED==="true"){
+ console.log("Automation engine ON");
+ setInterval(()=>{if(inSendWindow(new Date()))runAutomation().catch(e=>console.error("automation tick",e?.message));},15*60*1000);
+}else console.log("Automation engine OFF (set AUTOMATION_ENABLED=true to run rules)");
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
@@ -219,7 +311,7 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
   const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:normalizePhone(row.phone??row.Phone??row.mobile??row.Mobile)??"",language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields: "+parsed.error.issues.map(x=>x.path.join(".")).join(", ")});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
-  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at});
+  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at,...(parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])?{birth_date:parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])}:{}),...(parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])?{membership_expires_on:parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])}:{})});
  }
  let inserted=0,duplicates=0;
  for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}

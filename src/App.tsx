@@ -12,6 +12,7 @@ import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
 import { LabelsPage } from "./Labels";
+import { AssistantPage, AutomationPage, DatesPage } from "./Phase3";
 import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, AnalyticsPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
@@ -48,11 +49,11 @@ const groups: NavGroup[] = [
     { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages.", ready: true }
   ]},
   { label: "Automation", items: [
-    { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows.", phase: 3 },
-    { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates.", phase: 3 },
-    { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders.", phase: 3 },
+    { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows.", ready: true },
+    { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates.", ready: true },
+    { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders.", ready: true },
     { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns.", ready: true },
-    { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review.", phase: 3 }
+    { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review.", ready: true }
   ]},
   { label: "System", items: [
     { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration.", ready: true },
@@ -138,6 +139,10 @@ function Home({email}:{email:string}) {
         {tab==="groups"&&<LabelsPage kind="group" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n+" offer");setTab("new");}}/>}
         {tab==="segments"&&<LabelsPage kind="tag" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n+" offer");setTab("new");}}/>}
         {tab==="inbox"&&<InboxPage/>}
+        {tab==="birthdays"&&<DatesPage kind="birthday" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n);setTab("new");}}/>}
+        {tab==="renewals"&&<DatesPage kind="renewal" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n);setTab("new");}}/>}
+        {tab==="automation"&&<AutomationPage/>}
+        {tab==="ai"&&<AssistantPage/>}
         {tab==="conversations"&&<ConversationsPage/>}
         {tab==="media"&&<MediaPage/>}
         {tab==="logs"&&<LogsPage/>}
