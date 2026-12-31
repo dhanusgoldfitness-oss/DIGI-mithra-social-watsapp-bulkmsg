@@ -1,3 +1,4 @@
+import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
 import {isKnownStatus,overwritable,statusError} from "./status.js";
 import "dotenv/config";
 import express,{Request,Response,NextFunction} from "express";
@@ -35,6 +36,19 @@ const phone=(v:unknown)=>String(v??"").replace(/[\s()-]/g,"");
 const contactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(8).max(20),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.boolean(),consent_source:z.string().trim().min(3).max(200),consent_at:z.string().datetime()});
 app.get("/health",(_req,res)=>res.json({ok:true,service:"gfk-whatsapp-sender-api",mode:"isolated"}));
 app.get("/api/me",auth,(req:AuthRequest,res)=>res.json({owner_id:req.ownerId,role:"owner"}));
+app.get("/api/templates",auth,async(_req:AuthRequest,res)=>{
+ const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,token=process.env.WHATSAPP_ACCESS_TOKEN;
+ if(!wabaId||!token)return res.status(503).json({error:"Template list is not configured. Set WHATSAPP_BUSINESS_ACCOUNT_ID and WHATSAPP_ACCESS_TOKEN."});
+ try{
+  const all:any[]=[];let url:string|null=`https://graph.facebook.com/${process.env.META_GRAPH_VERSION??"v23.0"}/${wabaId}/message_templates?status=APPROVED&limit=100&fields=name,status,language,category,components`;
+  for(let i=0;url&&i<5;i++){
+   const r=await fetch(url,{headers:{authorization:`Bearer ${token}`}});const j:any=await r.json();
+   if(!r.ok)return res.status(502).json({error:"Could not load templates from WhatsApp",detail:j?.error?.message});
+   all.push(...(j.data??[]));url=j.paging?.next??null;
+  }
+  res.json(parseTemplates(all).map(t=>({...t,unsupported:unsupportedReason(t)})));
+ }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
+});
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);

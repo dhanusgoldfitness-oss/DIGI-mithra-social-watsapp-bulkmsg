@@ -7,6 +7,7 @@ export const supabase = DEMO ? null : createClient(import.meta.env.VITE_SUPABASE
 export type Contact = { id: string; display_name: string; phone_e164: string; language: "en" | "kn"; whatsapp_opt_in: boolean; consent_source: string | null; consent_at: string | null; opted_out_at: string | null };
 export type Recipient = { id: string; status: string };
 export type Campaign = { id: string; name: string; template_name: string; template_language_code: string | null; language: string; category: string; status: string; recipient_count: number; scheduled_at: string | null; created_at: string; gfk_campaign_recipients: Recipient[] };
+export type TemplateInfo = { name: string; language: string; category: "MARKETING" | "UTILITY" | "AUTHENTICATION"; body: string; body_params: number; header_format: "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT"; header_params: number; footer: string | null; buttons: string[]; unsupported: string | null };
 export type ParamSpec = { source: "contact_name"; fallback?: string } | { source: "static"; value: string };
 export type NewCampaign = { name: string; template_name: string; template_language_code: string; language: "en" | "kn"; category: "MARKETING" | "UTILITY"; template_params: ParamSpec[]; media_url?: string; media_type?: string; scheduled_at?: string };
 export type ImportResult = { rows: number; inserted: number; duplicates: number; invalid: number; no_consent: number; invalid_rows: { row: number; reason: string }[]; no_consent_rows: { row: number; reason: string }[] };
@@ -38,7 +39,14 @@ const demoCampaigns: Campaign[] = [
   { id: "k3", name: "Republic Day offer", template_name: "republic_day", template_language_code: "kn", language: "kn", category: "MARKETING", status: "draft", recipient_count: 0, scheduled_at: null, created_at: "2026-12-31T10:00:00Z", gfk_campaign_recipients: [] },
 ];
 
+const demoTemplates: TemplateInfo[] = [
+  { name: "hello_world", language: "en_US", category: "UTILITY", body: "Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification.", body_params: 0, header_format: "TEXT", header_params: 0, footer: "WhatsApp Business Platform sample message", buttons: [], unsupported: null },
+  { name: "gfk_expiry_3d", language: "en_US", category: "UTILITY", body: "Hi {{1}}, your Gold Fitness membership expires in 3 days. Renew at the front desk.", body_params: 1, header_format: "NONE", header_params: 0, footer: null, buttons: [], unsupported: null },
+  { name: "dgf_birthday", language: "en_US", category: "MARKETING", body: "Happy birthday {{1}}! Enjoy a free session on us this week.", body_params: 1, header_format: "IMAGE", header_params: 0, footer: null, buttons: ["Stop promotions"], unsupported: null },
+];
+
 export const api = {
+  templates: () => (DEMO ? Promise.resolve(demoTemplates) : call<TemplateInfo[]>("/api/templates")),
   me: () => (DEMO ? Promise.resolve({ owner_id: "demo", role: "owner" }) : call<{ owner_id: string }>("/api/me")),
   contacts: (page = 0, limit = 100) => (DEMO ? Promise.resolve({ data: demoContacts, total: demoContacts.length, page, limit }) : call<{ data: Contact[]; total: number; page: number; limit: number }>(`/api/contacts?page=${page}&limit=${limit}`)),
   importContacts: (file: File) => {

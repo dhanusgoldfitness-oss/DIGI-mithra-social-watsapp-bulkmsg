@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, CheckCheck, Image as ImageIcon, Plus, Trash2, X } from "lucide-react";
-import { api, type Contact, type NewCampaign, type ParamSpec } from "./api";
+import { api, type Contact, type NewCampaign, type ParamSpec, type TemplateInfo } from "./api";
 import { Chip, Err, fmt } from "./ui";
 import { consentKey } from "./Contacts";
 
@@ -8,6 +8,15 @@ export default function Composer({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(""); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
   const [body, setBody] = useState(""); const [params, setParams] = useState<ParamSpec[]>([]);
   const [mediaUrl, setMediaUrl] = useState(""); const [mediaType, setMediaType] = useState("image"); const [when, setWhen] = useState("");
+  const [tpls, setTpls] = useState<TemplateInfo[]>([]); const [tplErr, setTplErr] = useState(""); const [picked, setPicked] = useState<TemplateInfo | null>(null);
+  useEffect(() => { api.templates().then(setTpls).catch(e => setTplErr(e.message)); }, []);
+  const pick = (key: string) => {
+    const t = tpls.find(x => `${x.name}|${x.language}` === key); if (!t) { setPicked(null); return; }
+    setPicked(t); setTpl(t.name); setLangCode(t.language); setCategory(t.category === "UTILITY" ? "UTILITY" : "MARKETING"); setBody(t.body);
+    setParams(Array.from({ length: t.body_params }, (_, i) => (i === 0 ? { source: "contact_name", fallback: "there" } : { source: "static", value: "" }) as ParamSpec));
+    setMediaType(t.header_format === "VIDEO" ? "video" : t.header_format === "DOCUMENT" ? "document" : "image"); if (!["IMAGE", "VIDEO", "DOCUMENT"].includes(t.header_format)) setMediaUrl("");
+  };
+  const needsMedia = !!picked && ["IMAGE", "VIDEO", "DOCUMENT"].includes(picked.header_format);
   const [contacts, setContacts] = useState<Contact[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false); const [createdId, setCreatedId] = useState<string | null>(null);
@@ -17,7 +26,7 @@ export default function Composer({ onDone }: { onDone: () => void }) {
   const toggle = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const preview = useMemo(() => body.replace(/\{\{(\d+)\}\}/g, (_, n) => { const p = params[Number(n) - 1]; return p ? (p.source === "static" ? p.value : "Ravi") : `{{${n}}}`; }), [body, params]);
   const langKn = langCode.startsWith("kn");
-  const valid = name.trim().length >= 3 && tpl.trim() && sel.size > 0 && params.every(p => (p.source === "static" ? p.value.trim() : true)) && (!mediaUrl || /^https:\/\//.test(mediaUrl));
+  const valid = name.trim().length >= 3 && tpl.trim() && sel.size > 0 && params.every(p => (p.source === "static" ? p.value.trim() : true)) && (!mediaUrl || /^https:\/\//.test(mediaUrl)) && (!needsMedia || !!mediaUrl) && (!picked || params.length === picked.body_params);
   const updateParam = (i: number, p: ParamSpec) => setParams(v => v.map((x, j) => (j === i ? p : x)));
   const submit = async () => {
     setBusy(true); setErr("");
@@ -37,6 +46,13 @@ export default function Composer({ onDone }: { onDone: () => void }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
         <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <h2 style={{ fontSize: 17 }}>1. Template</h2>
+          <label className="field"><span>Approved template</span>
+            <select className="input" value={picked ? `${picked.name}|${picked.language}` : ""} onChange={e => pick(e.target.value)}>
+              <option value="">{tplErr ? "Could not load templates, type the name below" : tpls.length ? "Choose an approved template…" : "Loading templates…"}</option>
+              {tpls.map(t => <option key={t.name + t.language} value={`${t.name}|${t.language}`} disabled={!!t.unsupported}>{t.name} · {t.language} · {t.category === "MARKETING" ? "Marketing" : "Utility"}{t.unsupported ? " (not supported)" : ""}</option>)}
+            </select>
+            {tplErr && <span className="hint">{tplErr}</span>}
+            {picked && <span className="hint">{picked.body_params} variable{picked.body_params === 1 ? "" : "s"} · header: {picked.header_format.toLowerCase()}{picked.buttons.length ? ` · buttons: ${picked.buttons.join(", ")}` : ""}</span>}</label>
           <label className="field"><span>Campaign name</span><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. January membership offer" /></label>
           <div className="grid2">
             <label className="field"><span>Approved template name</span><input className="input phone" value={tpl} onChange={e => setTpl(e.target.value)} placeholder="hello_world" /></label>
@@ -56,7 +72,7 @@ export default function Composer({ onDone }: { onDone: () => void }) {
             <select className="input" value={p.source} aria-label={`Source for parameter ${i + 1}`} onChange={e => updateParam(i, e.target.value === "static" ? { source: "static", value: "" } : { source: "contact_name", fallback: "there" })}><option value="contact_name">Contact name</option><option value="static">Fixed text</option></select>
             {p.source === "static" ? <input className="input" value={p.value} placeholder="e.g. 20% off" onChange={e => updateParam(i, { source: "static", value: e.target.value })} aria-label="Fixed text" /> : <input className="input" value={p.fallback ?? ""} placeholder="Fallback, e.g. there" onChange={e => updateParam(i, { source: "contact_name", fallback: e.target.value })} aria-label="Fallback if name is missing" />}
             <button className="iconbtn" onClick={() => setParams(v => v.filter((_, j) => j !== i))} aria-label={`Remove parameter ${i + 1}`}><Trash2 size={18} /></button></div>)}
-          <details><summary className="hint" style={{ cursor: "pointer" }}>Header image or video (only if the template has one)</summary>
+          <details open={needsMedia}><summary className="hint" style={{ cursor: "pointer" }}>{needsMedia ? "Header media is required by this template" : "Header image or video (only if the template has one)"}</summary>
             <div className="grid2" style={{ marginTop: 10 }}><label className="field"><span>Public https link</span><input className="input" value={mediaUrl} onChange={e => setMediaUrl(e.target.value)} placeholder="https://…/offer.jpg" /></label>
               <label className="field"><span>Type</span><select className="input" value={mediaType} onChange={e => setMediaType(e.target.value)}><option value="image">Image</option><option value="video">Video</option><option value="document">Document</option></select></label></div></details>
         </div>
