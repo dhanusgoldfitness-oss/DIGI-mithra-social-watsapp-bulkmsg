@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import {createClient} from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import {Queue} from "bullmq";
-import IORedis from "ioredis";
+import { Redis as IORedis } from "ioredis";
 import {z} from "zod";
 import "./worker.js";
 
@@ -67,13 +67,16 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  const {data:campaign,error}=await supabase.from("gfk_campaigns").select("*").eq("id",req.params.id).eq("owner_id",req.ownerId!).single();
  if(error||!campaign)return res.status(404).json({error:"Campaign not found"});
  if(campaign.status!=="draft")return res.status(409).json({error:"Only draft campaigns can be prepared"});
- const contactIds=req.body?.contact_ids;\n if(!Array.isArray(contactIds)||contactIds.length<1||contactIds.length>10000||contactIds.some((id:unknown)=>typeof id!=="string"))return res.status(400).json({error:"Provide 1 to 10,000 explicitly selected contact_ids"});\n const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).in("id",contactIds);
+ const contactIds=req.body?.contact_ids;
+ if(!Array.isArray(contactIds)||contactIds.length<1||contactIds.length>10000||contactIds.some((id:unknown)=>typeof id!=="string"))return res.status(400).json({error:"Provide 1 to 10,000 explicitly selected contact_ids"});
+ const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).in("id",contactIds);
  if(ce)return res.status(500).json({error:ce.message});if(!contacts?.length)return res.status(400).json({error:"No eligible opted-in contacts"});if(contacts.length!==new Set(contactIds).size)return res.status(400).json({error:"Some selected contacts are invalid, duplicated, opted out or not opted in"});
  const recipients=contacts.map(c=>({owner_id:req.ownerId,campaign_id:campaign.id,contact_id:c.id,status:"queued"}));
  for(let i=0;i<recipients.length;i+=500){const {error}=await supabase.from("gfk_campaign_recipients").insert(recipients.slice(i,i+500));if(error)return res.status(500).json({error:error.message});}
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
  if(ue)return res.status(500).json({error:ue.message});
- const delay=campaign.scheduled_at?Math.max(0,new Date(campaign.scheduled_at).getTime()-Date.now()):0;\n await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`,delay});
+ const delay=campaign.scheduled_at?Math.max(0,new Date(campaign.scheduled_at).getTime()-Date.now()):0;
+ await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`,delay});
  res.json({campaign_id:campaign.id,eligible_recipients:recipients.length,status:campaign.scheduled_at?"scheduled":"queued"});
 });
 app.get("/webhooks/whatsapp", (req,res)=>{

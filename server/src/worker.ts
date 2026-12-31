@@ -1,6 +1,6 @@
 import "dotenv/config";
 import {Worker} from "bullmq";
-import IORedis from "ioredis";
+import { Redis as IORedis } from "ioredis";
 import {createClient} from "@supabase/supabase-js";
 const connection=new IORedis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
 const db=createClient(process.env.SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!);
