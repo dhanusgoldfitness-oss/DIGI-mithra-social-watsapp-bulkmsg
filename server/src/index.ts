@@ -1,3 +1,4 @@
+import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
 import {isKnownStatus,overwritable,statusError} from "./status.js";
 import "dotenv/config";
@@ -49,6 +50,25 @@ app.get("/api/templates",auth,async(_req:AuthRequest,res)=>{
   res.json(parseTemplates(all).map(t=>({...t,unsupported:unsupportedReason(t)})));
  }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
 });
+const addContactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(5).max(30),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.literal(true,{error:"Opt-in must be confirmed"}),consent_source:z.string().trim().min(3).max(200)});
+app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
+ const p=addContactSchema.safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Name a consent source and confirm opt-in",details:p.error.flatten()});
+ const ph=normalizePhone(p.data.phone);
+ if(!ph)return res.status(400).json({error:"That doesn't look like a valid phone number"});
+ const {data:sup}=await supabase.from("gfk_suppression_list").select("id").eq("owner_id",req.ownerId!).in("phone_e164",[ph,"+"+ph]).limit(1);
+ if(sup?.length)return res.status(409).json({error:"This number opted out (STOP) and can't be added again"});
+ const {data,error}=await supabase.from("gfk_contacts").insert({owner_id:req.ownerId,display_name:p.data.name,phone_e164:ph,language:p.data.language,whatsapp_opt_in:true,consent_source:p.data.consent_source,consent_at:new Date().toISOString()}).select("*").single();
+ if(error)return res.status(error.code==="23505"?409:500).json({error:error.code==="23505"?"This number is already in your contacts":error.message});
+ res.status(201).json(data);
+});
+app.post("/api/contacts/delete",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({ids:z.array(z.string().uuid()).min(1).max(500)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Choose 1 to 500 contacts"});
+ const {data,error}=await supabase.from("gfk_contacts").delete().eq("owner_id",req.ownerId!).in("id",p.data.ids).select("id");
+ if(error)return res.status(500).json({error:error.message});
+ res.json({deleted:(data??[]).length});
+});
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
@@ -61,7 +81,7 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
  for(const [i,row] of rows.entries()){
   const optInRaw=["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase());
   if(!optInRaw){noConsent.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
-  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
+  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:normalizePhone(row.phone??row.Phone??row.mobile??row.Mobile)??"",language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields: "+parsed.error.issues.map(x=>x.path.join(".")).join(", ")});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
   valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at});

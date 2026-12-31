@@ -55,3 +55,15 @@ step "campaign final status (expect completed)"
 curl -s "${H[@]}" $BASE/api/campaigns | J "c=[x for x in (d if isinstance(d,list) else d['data']) if x['id']=='$CID'][0]; print(c['status'])"
 step "pause an unknown campaign id (expect HTTP 404)"
 curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" -X POST $BASE/api/campaigns/00000000-0000-0000-0000-000000000001/pause
+
+step "add a contact by hand (expect 201, phone stored as 919000000099)"
+NEW=$(curl -s "${H[@]}" "${CT[@]}" -d '{"name":"Smoke Three","phone":"+91 90000 00099","language":"en","opt_in":true,"consent_source":"Smoke test, entered by owner"}' $BASE/api/contacts)
+echo "$NEW"; NID=$(echo "$NEW" | J "print(d.get('id',''))")
+step "add the same number again (expect HTTP 409)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d '{"name":"Dup","phone":"9000000099","opt_in":true,"consent_source":"Smoke test"}' $BASE/api/contacts
+step "add without opt-in (expect HTTP 400)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d '{"name":"No","phone":"9000000098","opt_in":false,"consent_source":"Smoke test"}' $BASE/api/contacts
+step "add the opted-out STOP number again (expect HTTP 409)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d '{"name":"Two","phone":"919000000002","opt_in":true,"consent_source":"Smoke test"}' $BASE/api/contacts
+step "delete the contact (expect deleted 1)"
+curl -s "${H[@]}" "${CT[@]}" -d "{\"ids\":[\"$NID\"]}" $BASE/api/contacts/delete

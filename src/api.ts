@@ -54,6 +54,8 @@ export const api = {
     const fd = new FormData(); fd.append("file", file);
     return call<ImportResult>("/api/contacts/import", { method: "POST", body: fd });
   },
+  addContact: (c: { name: string; phone: string; language: "en" | "kn"; consent_source: string }) => (DEMO ? Promise.resolve({ ...demoContacts[0], id: "n" + Date.now(), display_name: c.name, phone_e164: c.phone.replace(/\D/g, ""), language: c.language, consent_source: c.consent_source } as Contact) : call<Contact>("/api/contacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...c, opt_in: true }) })),
+  deleteContacts: (ids: string[]) => (DEMO ? Promise.resolve({ deleted: ids.length }) : call<{ deleted: number }>("/api/contacts/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) })),
   campaigns: () => (DEMO ? Promise.resolve(demoCampaigns) : call<Campaign[]>("/api/campaigns")),
   createCampaign: (c: NewCampaign) => (DEMO ? Promise.resolve({ id: "new" }) : call<{ id: string }>("/api/campaigns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) })),
   prepare: (id: string, contact_ids: string[]) => (DEMO ? Promise.resolve({ eligible_recipients: contact_ids.length, status: "queued" }) : call<{ eligible_recipients: number; status: string }>(`/api/campaigns/${id}/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contact_ids }) })),
