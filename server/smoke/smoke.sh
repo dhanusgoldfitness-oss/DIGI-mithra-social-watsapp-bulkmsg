@@ -23,9 +23,12 @@ CONTACTS=$(curl -s "${H[@]}" $BASE/api/contacts)
 ID1=$(echo "$CONTACTS" | J "print([c['id'] for c in d['data'] if c['phone_e164'].lstrip('+')=='919000000001'][0])")
 ID2=$(echo "$CONTACTS" | J "print([c['id'] for c in d['data'] if c['phone_e164'].lstrip('+')=='919000000002'][0])")
 step "create campaign (expect status draft)"
-CAMP=$(curl -s "${H[@]}" "${CT[@]}" -d '{"name":"Smoke campaign","template_name":"smoke_test","language":"en","category":"MARKETING"}' $BASE/api/campaigns)
-echo "$CAMP" | J "print(d.get('status'), d.get('id'))"
-CID=$(echo "$CAMP" | J "print(d['id'])")
+CAMP=$(curl -s "${H[@]}" "${CT[@]}" -d '{"name":"Smoke campaign","template_name":"smoke_test","language":"en","category":"MARKETING","template_params":[{"source":"contact_name","fallback":"there"},{"source":"static","value":"20% off"}]}' $BASE/api/campaigns)
+echo "$CAMP" | J "print(d.get('status'), d.get('id'))" 2>/dev/null
+CID=$(echo "$CAMP" | J "print(d['id'])" 2>/dev/null)
+[ -z "$CID" ] && { echo "Campaign creation failed. Response:"; echo "$CAMP"; exit 1; }
+step "reject bad params: static value missing (expect HTTP 400)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d '{"name":"Bad params","template_name":"x","language":"en","category":"MARKETING","template_params":[{"source":"static"}]}' $BASE/api/campaigns
 step "prepare with an unknown contact id (expect HTTP 400)"
 curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d '{"contact_ids":["00000000-0000-0000-0000-000000000001"]}' $BASE/api/campaigns/$CID/prepare
 step "Smoke Two replies STOP via signed webhook (expect 200)"

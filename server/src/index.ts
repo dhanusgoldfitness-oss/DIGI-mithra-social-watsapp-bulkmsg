@@ -10,6 +10,7 @@ import {Queue} from "bullmq";
 import { Redis as IORedis } from "ioredis";
 import {z} from "zod";
 import "./worker.js";
+import {countBodyParams} from "./template.js";
 
 const required=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_VERIFY_TOKEN","WHATSAPP_APP_SECRET","REDIS_URL","OWNER_USER_ID"];
 for(const key of required) if(!process.env[key]) console.warn(`Missing environment variable: ${key}`);
@@ -55,10 +56,27 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
  res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,no_consent:noConsent.length,invalid_rows:invalid.slice(0,100),no_consent_rows:noConsent.slice(0,100),note:"Rows without verified opt-in were excluded."});
 });
 app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
- const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional()});
+ const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),media_type:z.enum(["image","video","document"]).optional(),template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).optional().default([])});
  const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"Invalid campaign fields",details:parsed.error.flatten()});
+ if(parsed.data.media_url&&!parsed.data.media_type)return res.status(400).json({error:"media_type is required with media_url"});
+ const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+ if(wabaId&&process.env.WHATSAPP_ACCESS_TOKEN&&process.env.DRY_RUN!=="true"){
+  try{
+   const r=await fetch(`https://graph.facebook.com/${process.env.META_GRAPH_VERSION??"v23.0"}/${wabaId}/message_templates?name=${encodeURIComponent(parsed.data.template_name)}&fields=name,status,language,category,components`,{headers:{authorization:`Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`}});
+   const j:any=await r.json();
+   const tpl=(j?.data??[]).find((t:any)=>t.language?.startsWith(parsed.data.language));
+   if(!r.ok)return res.status(502).json({error:"Could not verify template with WhatsApp",detail:j?.error?.message});
+   if(!tpl)return res.status(400).json({error:`No ${parsed.data.language} template named ${parsed.data.template_name} found`});
+   if(tpl.status!=="APPROVED")return res.status(400).json({error:`Template is ${tpl.status}, not APPROVED`});
+   const bodyText=tpl.components?.find((c:any)=>c.type==="BODY")?.text??"";
+   const needed=countBodyParams(bodyText);
+   if(needed!==parsed.data.template_params.length)return res.status(400).json({error:`Template body needs ${needed} parameter(s); you provided ${parsed.data.template_params.length}`});
+   const hasHeaderMedia=tpl.components?.some((c:any)=>c.type==="HEADER"&&["IMAGE","VIDEO","DOCUMENT"].includes(c.format));
+   if(hasHeaderMedia&&!parsed.data.media_url)return res.status(400).json({error:"Template has a media header; provide media_url and media_type"});
+  }catch(e:any){return res.status(502).json({error:"Could not verify template with WhatsApp",detail:e?.message});}
+ }
  const body=req.body;
- const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
+ const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,media_type:parsed.data.media_type??null,template_params:parsed.data.template_params,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
  if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
 });
 app.get("/api/campaigns",auth,async(req:AuthRequest,res)=>{
