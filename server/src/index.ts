@@ -1,4 +1,5 @@
 import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
+import {summarize,type RecipientRow} from "./analytics.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
 import {isKnownStatus,overwritable,statusError} from "./status.js";
@@ -190,6 +191,17 @@ app.get("/api/segment",auth,async(req:AuthRequest,res)=>{
   const contacts=await allRows<any>((f,t)=>{let q=supabase.from("gfk_contacts").select("id,display_name,phone_e164,language,whatsapp_opt_in,opted_out_at,consent_source,consent_at").eq("owner_id",req.ownerId!).order("id").range(f,t);if(lang)q=q.eq("language",lang);if(!all)q=q.eq("whatsapp_opt_in",true).is("opted_out_at",null);return q;});
   const data=contacts.filter(c=>!allowed||allowed.has(c.id));
   res.json({data:data.slice(0,5000),total:data.length});
+ }catch(e:any){res.status(500).json({error:e.message});}
+});
+app.get("/api/analytics",auth,async(req:AuthRequest,res)=>{
+ try{
+  const days=Math.min(365,Math.max(1,Number(req.query.days??30)));const since=new Date(Date.now()-days*86400000).toISOString();
+  const rows=await allRows<RecipientRow>((f,t)=>supabase.from("gfk_campaign_recipients").select("campaign_id,status,provider_message_id,error_code,error_message,created_at").eq("owner_id",req.ownerId!).gte("created_at",since).order("id").range(f,t));
+  const {data:camps,error}=await supabase.from("gfk_campaigns").select("id,name,template_name,created_at").eq("owner_id",req.ownerId!).limit(1000);
+  if(error)return res.status(500).json({error:error.message});
+  const {count:optouts}=await supabase.from("gfk_inbound_messages").select("id",{count:"exact",head:true}).eq("owner_id",req.ownerId!).eq("is_opt_out",true).gte("received_at",since);
+  const {count:replies}=await supabase.from("gfk_inbound_messages").select("id",{count:"exact",head:true}).eq("owner_id",req.ownerId!).eq("is_opt_out",false).gte("received_at",since);
+  res.json({days,...summarize(rows,camps??[]),optouts:optouts??0,replies:replies??0});
  }catch(e:any){res.status(500).json({error:e.message});}
 });
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{

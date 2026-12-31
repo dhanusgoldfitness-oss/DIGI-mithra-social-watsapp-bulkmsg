@@ -12,7 +12,7 @@ import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
 import { LabelsPage } from "./Labels";
-import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
+import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, AnalyticsPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
@@ -26,7 +26,7 @@ type NavGroup = { label: string; items: NavItem[] };
 const groups: NavGroup[] = [
   { label: "Overview", items: [
     { id: "overview", label: "Dashboard", icon: LayoutDashboard, description: "Campaign and contact overview.", ready: true },
-    { id: "analytics", label: "Analytics & reports", icon: BarChart3, description: "Performance trends, delivery metrics and downloadable campaign reports.", phase: 2 }
+    { id: "analytics", label: "Analytics & reports", icon: BarChart3, description: "Performance trends, delivery metrics and downloadable campaign reports.", ready: true }
   ]},
   { label: "Contacts", items: [
     { id: "contacts", label: "All contacts", icon: ContactRound, description: "Search and manage your customer contact records.", ready: true },
@@ -127,6 +127,7 @@ function Home({email}:{email:string}) {
       <main className="main-content">
         <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13}/><b>{active.label}</b></div>
         {tab==="overview"&&<Overview go={setTab}/>}
+        {tab==="analytics"&&<AnalyticsPage/>}
         {tab==="contacts"&&<Contacts query={query}/>}
         {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")} query={query}/>}
         {tab==="new"&&<Composer key={draftName+draftIds.length} initialName={draftName} initialIds={draftIds} onDone={()=>{setDraftName("");setDraftIds([]);setTab("campaigns");}}/>}

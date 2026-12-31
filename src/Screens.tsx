@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw, Search, XCircle, CircleHelp } from "lucide-react";
-import { api, DEMO, type Campaign, type Contact, type ActivityEvent, type Delivery, type Inbound, type MediaItem, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
+import { api, DEMO, type Campaign, type Contact, type Analytics, type ActivityEvent, type Delivery, type Inbound, type MediaItem, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
 import { ImportPanel, consentKey } from "./Contacts";
 import { Chip, Err, Stat, fmt, when } from "./ui";
 
@@ -179,6 +179,40 @@ export function MediaPage() {
         <td style={{ maxWidth: 360, wordBreak: "break-all" }}><span className="cell-sub phone">{m.url}</span><div className="cell-sub">{m.campaigns.join(", ")}</div></td><td>{m.uses}×</td><td>{when2(m.last_used)}</td></tr>)}
       {!rows.length && !busy && <tr><td colSpan={4} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No media used yet. Campaigns with an image, video or document header will list it here.</td></tr>}</tbody></table></div>
     <p className="cell-sub" style={{ marginTop: 12 }}>Uploading files from here is not built yet. Host the file at a public https link and paste it into the campaign.</p></>;
+}
+
+/* ---------- Analytics & reports ---------- */
+const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+export function AnalyticsPage() {
+  const [days, setDays] = useState(30); const [d, setD] = useState<Analytics | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  useEffect(() => { setBusy(true); setErr(""); api.analytics(days).then(setD).catch(e => setErr(e.message)).finally(() => setBusy(false)); }, [days]);
+  const t = d?.totals; const max = Math.max(1, ...(d?.daily.map(x => x.sent) ?? [1]));
+  const csv = () => { if (!d) return; const rows = [["Campaign", "Template", "Created", "Recipients", "Sent", "Delivered", "Read", "Failed", "Suppressed", "Delivered %", "Read %"], ...d.campaigns.map(c => [c.name, c.template_name, c.created_at.slice(0, 10), c.recipients, c.sent, c.delivered, c.read, c.failed, c.suppressed, pct(c.delivered, c.sent), pct(c.read, c.delivered)])];
+    const text = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = `gfk-campaign-report-${days}d.csv`; a.click(); };
+  return <><Head eyebrow="OVERVIEW" title="Analytics & reports" sub="How your real campaigns performed. Dry runs and test campaigns are left out."
+    right={<div className="row"><select className="input" style={{ width: 160 }} value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Period">{[7, 30, 90, 365].map(n => <option key={n} value={n}>Last {n} days</option>)}</select><button className="btn sec" disabled={!d?.campaigns.length} onClick={csv}>Download CSV</button></div>} />
+    <Err msg={err} />
+    {t && <>
+      <div className="stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 16 }}>
+        <Stat label="Messages sent" value={fmt(t.sent)} note={`${fmt(t.recipients)} recipients`} />
+        <Stat label="Delivered" value={fmt(t.delivered)} note={`${pct(t.delivered, t.sent)} of sent`} />
+        <Stat label="Read" value={fmt(t.read)} note={`${pct(t.read, t.delivered)} of delivered`} />
+        <Stat label="Failed" value={fmt(t.failed)} note={`${pct(t.failed, t.recipients)} of recipients`} />
+        <Stat label="Replies" value={fmt(d!.replies)} note={`${fmt(d!.optouts)} opt-outs`} />
+      </div>
+      <div className="card pad" style={{ marginBottom: 16 }}><h2 style={{ fontSize: 17, marginBottom: 12 }}>Messages sent per day</h2>
+        {d!.daily.length ? <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 140 }} role="img" aria-label="Messages sent per day">
+          {d!.daily.map(x => <div key={x.date} style={{ flex: 1, minWidth: 8, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }} title={`${x.date}: ${x.sent}`}>
+            <span className="cell-sub" style={{ fontSize: 10 }}>{x.sent}</span><div style={{ width: "100%", height: `${Math.max(4, (x.sent / max) * 100)}%`, background: "var(--green)", borderRadius: 4 }} /></div>)}</div>
+          : <span className="cell-sub">No live messages in this period.</span>}
+        {!!d!.daily.length && <div className="row" style={{ justifyContent: "space-between" }}><span className="cell-sub">{d!.daily[0].date}</span><span className="cell-sub">{d!.daily[d!.daily.length - 1].date}</span></div>}</div>
+      <div className="card tablewrap" style={{ marginBottom: 16 }}><table><thead><tr><th>Campaign</th><th>Sent</th><th>Delivered</th><th>Read</th><th>Failed</th></tr></thead><tbody>
+        {d!.campaigns.map(c => <tr key={c.id}><td><b>{c.name}</b><div className="cell-sub phone">{c.template_name} · {when(c.created_at)}</div></td><td>{fmt(c.sent)}</td><td>{fmt(c.delivered)} <span className="cell-sub">{pct(c.delivered, c.sent)}</span></td><td>{fmt(c.read)} <span className="cell-sub">{pct(c.read, c.delivered)}</span></td><td>{fmt(c.failed)}</td></tr>)}
+        {!d!.campaigns.length && !busy && <tr><td colSpan={5} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No live campaigns in this period yet.</td></tr>}</tbody></table></div>
+      {!!d!.failures.length && <div className="card pad"><h2 style={{ fontSize: 17, marginBottom: 8 }}>Why messages failed</h2>{d!.failures.map(f => <div key={f.reason} className="row" style={{ justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid var(--line)" }}><span>{f.reason}</span><b>{fmt(f.count)}</b></div>)}</div>}
+      {d!.hidden_test_campaigns > 0 && <p className="cell-sub" style={{ marginTop: 12 }}>{d!.hidden_test_campaigns} test or dry-run campaign{d!.hidden_test_campaigns === 1 ? " is" : "s are"} not counted here. “Per day” uses the day each message was queued.</p>}
+    </>}
+    {busy && !d && <div className="card pad cell-sub">Loading…</div>}</>;
 }
 
 /* ---------- Scheduled campaigns ---------- */
