@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, CheckCheck, Image as ImageIcon, Plus, Trash2, X } from "lucide-react";
-import { api, type Contact, type NewCampaign, type ParamSpec, type TemplateInfo } from "./api";
+import { api, type Contact, type Label, type NewCampaign, type ParamSpec, type TemplateInfo } from "./api";
 import { Chip, Err, fmt } from "./ui";
 import { consentKey } from "./Contacts";
 
-export default function Composer({ onDone, initialName = "" }: { onDone: () => void; initialName?: string }) {
+export default function Composer({ onDone, initialName = "", initialIds = [] }: { onDone: () => void; initialName?: string; initialIds?: string[] }) {
   const [name, setName] = useState(initialName); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
   const [body, setBody] = useState(""); const [params, setParams] = useState<ParamSpec[]>([]);
   const [mediaUrl, setMediaUrl] = useState(""); const [mediaType, setMediaType] = useState("image"); const [when, setWhen] = useState("");
@@ -18,10 +18,11 @@ export default function Composer({ onDone, initialName = "" }: { onDone: () => v
   };
   const needsMedia = !!picked && ["IMAGE", "VIDEO", "DOCUMENT"].includes(picked.header_format);
   const [contacts, setContacts] = useState<Contact[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(0);
-  const [sel, setSel] = useState<Set<string>>(new Set()); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set(initialIds)); const [labelOpts, setLabelOpts] = useState<Label[]>([]); const [fromBusy, setFromBusy] = useState(false); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false); const [createdId, setCreatedId] = useState<string | null>(null);
   const loadContacts = async (p: number) => { try { const r = await api.contacts(p, 100); setContacts(v => (p === 0 ? r.data : [...v, ...r.data])); setTotal(r.total); setPage(p); } catch (e: any) { setErr(e.message); } };
-  useEffect(() => { loadContacts(0); }, []);
+  useEffect(() => { loadContacts(0); api.labels().then(r => setLabelOpts(r.data)).catch(() => {}); }, []);
+  const chooseSource = (v: string) => { if (!v) return; setFromBusy(true); setErr(""); const o = v === "lang:en" ? { language: "en" as const } : v === "lang:kn" ? { language: "kn" as const } : { labels: [v] }; api.segment(o).then(r => setSel(new Set(r.data.map(c => c.id)))).catch(e => setErr(e.message)).finally(() => setFromBusy(false)); };
   const eligible = useMemo(() => contacts.filter(c => consentKey(c) === "eligible"), [contacts]);
   const toggle = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const preview = useMemo(() => body.replace(/\{\{(\d+)\}\}/g, (_, n) => { const p = params[Number(n) - 1]; return p ? (p.source === "static" ? p.value : "Ravi") : `{{${n}}}`; }), [body, params]);
@@ -78,7 +79,7 @@ export default function Composer({ onDone, initialName = "" }: { onDone: () => v
         </div>
         <div className="card">
           <div className="pad row" style={{ justifyContent: "space-between" }}><h2 style={{ fontSize: 17 }}>3. Recipients</h2><div className="row"><span className="hint">{fmt(eligible.length)} eligible loaded</span>
-            <button className="btn sec" onClick={() => setSel(new Set(eligible.map(c => c.id)))}>Select all eligible</button><button className="btn sec" onClick={() => setSel(new Set())}>Clear</button></div></div>
+            <select className="input" style={{ width: 190 }} disabled={fromBusy} value="" onChange={e => chooseSource(e.target.value)} aria-label="Pick recipients from a group, tag or language"><option value="">Pick from…</option><option value="lang:en">All English contacts</option><option value="lang:kn">All Kannada contacts</option>{labelOpts.map(l => <option key={l.id} value={l.id}>{l.kind === "group" ? "Group" : "Tag"}: {l.name} ({l.count})</option>)}</select><button className="btn sec" onClick={() => setSel(new Set(eligible.map(c => c.id)))}>Select all eligible</button><button className="btn sec" onClick={() => setSel(new Set())}>Clear</button></div></div>
           <div className="tablewrap"><table><thead><tr><th style={{ width: 44 }}></th><th>Name</th><th>Phone</th><th>Consent</th></tr></thead><tbody>
             {contacts.map(c => { const k = consentKey(c); const ok = k === "eligible"; return <tr key={c.id} style={{ opacity: ok ? 1 : .6 }}><td><input type="checkbox" disabled={!ok} checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.display_name}`} /></td><td><b>{c.display_name}</b></td><td className="phone">{c.phone_e164}</td><td><Chip s={k} /><div className="cell-sub">{c.consent_source}</div></td></tr>; })}</tbody></table></div>
           {contacts.length < total && <div className="pad"><button className="btn sec" onClick={() => loadContacts(page + 1)}>Load more ({fmt(total - contacts.length)} left)</button></div>}

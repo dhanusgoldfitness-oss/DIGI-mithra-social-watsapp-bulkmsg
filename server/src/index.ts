@@ -136,6 +136,62 @@ app.get("/api/media",auth,async(req:AuthRequest,res)=>{
  for(const r of data??[]){const m=seen.get(r.media_url);if(m){m.uses++;if(m.campaigns.length<3)m.campaigns.push(r.name);}else seen.set(r.media_url,{url:r.media_url,type:r.media_type??"image",uses:1,last_used:r.created_at,campaigns:[r.name]});}
  res.json({data:[...seen.values()]});
 });
+/* ---------- groups, tags and segments ---------- */
+async function allRows<T>(build:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:any}>):Promise<T[]>{
+ const out:T[]=[];for(let from=0;from<50000;from+=1000){const {data,error}=await build(from,from+999);if(error)throw new Error(error.message);out.push(...(data??[]));if((data??[]).length<1000)break;}return out;
+}
+const labelBody=z.object({name:z.string().trim().min(1).max(60),kind:z.enum(["group","tag"])});
+app.get("/api/labels",auth,async(req:AuthRequest,res)=>{
+ try{
+  const {data:labels,error}=await supabase.from("gfk_labels").select("id,name,kind,created_at").eq("owner_id",req.ownerId!).order("name");
+  if(error)return res.status(500).json({error:error.message});
+  const ids=(labels??[]).map(l=>l.id);const counts:Record<string,number>={};
+  if(ids.length){const rows=await allRows<{label_id:string}>((f,t)=>supabase.from("gfk_contact_labels").select("label_id").in("label_id",ids).order("contact_id").range(f,t));rows.forEach(r=>{counts[r.label_id]=(counts[r.label_id]??0)+1;});}
+  res.json({data:(labels??[]).map(l=>({...l,count:counts[l.id]??0}))});
+ }catch(e:any){res.status(500).json({error:e.message});}
+});
+app.post("/api/labels",auth,async(req:AuthRequest,res)=>{
+ const p=labelBody.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Enter a name up to 60 characters"});
+ const {data,error}=await supabase.from("gfk_labels").insert({owner_id:req.ownerId,name:p.data.name,kind:p.data.kind}).select("id,name,kind,created_at").single();
+ if(error)return res.status(error.code==="23505"?409:500).json({error:error.code==="23505"?`A ${p.data.kind} named “${p.data.name}” already exists`:error.message});
+ res.status(201).json({...data,count:0});
+});
+app.post("/api/labels/delete",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({id:z.string().uuid()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid label"});
+ const {error}=await supabase.from("gfk_labels").delete().eq("owner_id",req.ownerId!).eq("id",p.data.id);
+ if(error)return res.status(500).json({error:error.message});res.json({deleted:true});
+});
+app.post("/api/labels/members",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({label_id:z.string().uuid(),contact_ids:z.array(z.string().uuid()).min(1).max(500),action:z.enum(["add","remove"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Choose a label and 1 to 500 contacts"});
+ const {data:label}=await supabase.from("gfk_labels").select("id").eq("owner_id",req.ownerId!).eq("id",p.data.label_id).maybeSingle();
+ if(!label)return res.status(404).json({error:"Label not found"});
+ const {data:mine,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).in("id",p.data.contact_ids);
+ if(ce)return res.status(500).json({error:ce.message});
+ const ids=(mine??[]).map(c=>c.id);if(!ids.length)return res.json({changed:0});
+ const r=p.data.action==="add"
+  ?await supabase.from("gfk_contact_labels").upsert(ids.map(contact_id=>({label_id:p.data.label_id,contact_id})),{onConflict:"label_id,contact_id",ignoreDuplicates:true})
+  :await supabase.from("gfk_contact_labels").delete().eq("label_id",p.data.label_id).in("contact_id",ids);
+ if(r.error)return res.status(500).json({error:r.error.message});res.json({changed:ids.length});
+});
+/** Contacts who can be messaged now, optionally limited to a language and to any of some labels. */
+app.get("/api/segment",auth,async(req:AuthRequest,res)=>{
+ try{
+  const lang=req.query.language==="en"||req.query.language==="kn"?req.query.language:null;
+  const labelIds=String(req.query.labels??"").split(",").filter(x=>/^[0-9a-f-]{36}$/i.test(x));
+  const all=req.query.all==="1";
+  let allowed:Set<string>|null=null;
+  if(labelIds.length){
+   const {data:own}=await supabase.from("gfk_labels").select("id").eq("owner_id",req.ownerId!).in("id",labelIds);
+   const ok=(own??[]).map(l=>l.id);
+   const rows=ok.length?await allRows<{contact_id:string}>((f,t)=>supabase.from("gfk_contact_labels").select("contact_id").in("label_id",ok).order("contact_id").range(f,t)):[];
+   allowed=new Set(rows.map(r=>r.contact_id));
+  }
+  const contacts=await allRows<any>((f,t)=>{let q=supabase.from("gfk_contacts").select("id,display_name,phone_e164,language,whatsapp_opt_in,opted_out_at,consent_source,consent_at").eq("owner_id",req.ownerId!).order("id").range(f,t);if(lang)q=q.eq("language",lang);if(!all)q=q.eq("whatsapp_opt_in",true).is("opted_out_at",null);return q;});
+  const data=contacts.filter(c=>!allowed||allowed.has(c.id));
+  res.json({data:data.slice(0,5000),total:data.length});
+ }catch(e:any){res.status(500).json({error:e.message});}
+});
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);

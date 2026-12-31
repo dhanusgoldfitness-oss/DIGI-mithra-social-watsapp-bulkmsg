@@ -11,6 +11,7 @@ import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
+import { LabelsPage } from "./Labels";
 import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
@@ -30,8 +31,8 @@ const groups: NavGroup[] = [
   { label: "Contacts", items: [
     { id: "contacts", label: "All contacts", icon: ContactRound, description: "Search and manage your customer contact records.", ready: true },
     { id: "import", label: "Import contacts", icon: FileUp, description: "Import CSV and Excel files with consent evidence.", ready: true },
-    { id: "groups", label: "Contact groups", icon: Users, description: "Organize contacts into reusable customer groups.", phase: 2 },
-    { id: "segments", label: "Tags & segments", icon: Tags, description: "Build reusable filters by language, membership or customer type.", phase: 2 },
+    { id: "groups", label: "Contact groups", icon: Users, description: "Organize contacts into reusable customer groups.", ready: true },
+    { id: "segments", label: "Tags & segments", icon: Tags, description: "Build reusable filters by language, membership or customer type.", ready: true },
     { id: "consent", label: "Consent & suppression", icon: ShieldCheck, description: "Review opt-in evidence, opt-outs and suppressed numbers.", ready: true }
   ]},
   { label: "Campaigns", items: [
@@ -99,6 +100,7 @@ function Login() {
 function Home({email}:{email:string}) {
   const [tab,setTab]=useState<Tab>("overview");
   const [draftName,setDraftName]=useState("");
+  const [draftIds,setDraftIds]=useState<string[]>([]);
   const [query,setQuery]=useState(""); const [menu,setMenu]=useState(false);
   const active=groups.flatMap(g=>g.items).find(i=>i.id===tab)!;
   const search=(v:string)=>{setQuery(v);if(v&&tab!=="contacts"&&tab!=="campaigns")setTab("campaigns");};
@@ -127,11 +129,13 @@ function Home({email}:{email:string}) {
         {tab==="overview"&&<Overview go={setTab}/>}
         {tab==="contacts"&&<Contacts query={query}/>}
         {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")} query={query}/>}
-        {tab==="new"&&<Composer key={draftName} initialName={draftName} onDone={()=>{setDraftName("");setTab("campaigns");}}/>}
+        {tab==="new"&&<Composer key={draftName+draftIds.length} initialName={draftName} initialIds={draftIds} onDone={()=>{setDraftName("");setDraftIds([]);setTab("campaigns");}}/>}
         {tab==="offers"&&<OffersPage onPlan={n=>{setDraftName(n);setTab("new");}}/>}
         {tab==="import"&&<ImportPage onDone={()=>{}}/>}
         {tab==="consent"&&<ConsentPage/>}
         {tab==="templates"&&<TemplatesPage/>}
+        {tab==="groups"&&<LabelsPage kind="group" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n+" offer");setTab("new");}}/>}
+        {tab==="segments"&&<LabelsPage kind="tag" onSend={(ids,n)=>{setDraftIds(ids);setDraftName(n+" offer");setTab("new");}}/>}
         {tab==="inbox"&&<InboxPage/>}
         {tab==="conversations"&&<ConversationsPage/>}
         {tab==="media"&&<MediaPage/>}
