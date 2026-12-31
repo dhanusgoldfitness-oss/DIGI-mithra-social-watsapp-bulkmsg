@@ -80,14 +80,32 @@ app.get("/webhooks/whatsapp", (req,res)=>{
  if(mode==="subscribe"&&token===process.env.WHATSAPP_VERIFY_TOKEN)return res.status(200).send(challenge);
  res.sendStatus(403);
 });
-app.post("/webhooks/whatsapp",express.raw({type:"application/json",limit:"2mb"}),async(req,res)=>{
+app.post("/webhooks/whatsapp",async(req,res)=>{
  const signature=req.header("x-hub-signature-256")??"";
- const expected="sha256="+crypto.createHmac("sha256",process.env.WHATSAPP_APP_SECRET!).update(req.body).digest("hex");
+ const raw=(req as any).rawBody as Buffer|undefined;
+ if(!raw||!process.env.WHATSAPP_APP_SECRET)return res.sendStatus(400);
+ const expected="sha256="+crypto.createHmac("sha256",process.env.WHATSAPP_APP_SECRET).update(raw).digest("hex");
  const a=Buffer.from(signature),b=Buffer.from(expected);
  if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.sendStatus(401);
  const payload:any=req.body;
  const changes=payload?.entry?.flatMap((e:any)=>e.changes??[])??[];
- for(const change of changes){for(const status of change.value?.statuses??[]){await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:status.timestamp,payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});await supabase.from("gfk_campaign_recipients").update({status:status.status,updated_at:new Date().toISOString()}).eq("provider_message_id",status.id);}}
+ for(const change of changes){
+  const value=change.value??{};
+  for(const status of value.statuses??[]){
+   await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:String(status.timestamp??""),payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});
+   await supabase.from("gfk_campaign_recipients").update({status:status.status,updated_at:new Date().toISOString()}).eq("provider_message_id",status.id);
+  }
+  for(const message of value.messages??[]){
+   const command=String(message.text?.body??"").trim().toUpperCase();
+   if(["STOP","UNSUBSCRIBE","CANCEL","END","QUIT"].includes(command)){
+    const waId=String(message.from??"");
+    if(waId){
+     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).eq("phone_e164",waId);
+     await supabase.from("gfk_suppression_list").upsert({owner_id:process.env.OWNER_USER_ID!,phone_e164:waId,reason:"inbound_"+command.toLowerCase()},{onConflict:"owner_id,phone_e164"});
+    }
+   }
+  }
+ }
  res.sendStatus(200);
 });
 app.listen(Number(process.env.PORT??8080),"0.0.0.0",()=>console.log("GFK WhatsApp Sender API listening"));
