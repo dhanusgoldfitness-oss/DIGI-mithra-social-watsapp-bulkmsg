@@ -228,7 +228,7 @@ app.post("/api/contacts/dates",auth,async(req:AuthRequest,res)=>{
 
 /* ---------- automation rules (sending is off unless AUTOMATION_ENABLED=true) ---------- */
 const MAX_AUTO_RECIPIENTS=200;
-const ruleBody=z.object({name:z.string().trim().min(3).max(80),kind:z.enum(["birthday","renewal"]),template_name:z.string().trim().min(1),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),language:z.enum(["en","kn"]),days_before:z.number().int().min(0).max(60).default(0),
+const ruleBody=z.object({name:z.string().trim().min(3).max(80),kind:z.enum(["birthday","renewal"]),template_name:z.string().trim().min(1),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),language:z.enum(["en","kn"]),audience:z.enum(["language","all"]).default("language"),days_before:z.number().int().min(0).max(60).default(0),
  template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).default([])});
 async function contactsForRules(ownerId:string){return allRows<ContactDates>((f,t)=>supabase.from("gfk_contacts").select("id,language,whatsapp_opt_in,opted_out_at,birth_date,membership_expires_on").eq("owner_id",ownerId).eq("whatsapp_opt_in",true).is("opted_out_at",null).order("id").range(f,t));}
 app.get("/api/automation",auth,async(req:AuthRequest,res)=>{
@@ -238,7 +238,9 @@ app.get("/api/automation",auth,async(req:AuthRequest,res)=>{
 });
 app.post("/api/automation",auth,async(req:AuthRequest,res)=>{
  const p=ruleBody.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Check the rule fields",details:p.error.flatten()});
- const {data,error}=await supabase.from("gfk_automation_rules").insert({...p.data,owner_id:req.ownerId,enabled:false}).select().single();
+ /* The audience column only exists once migration 008 has run; the default needs no column, so older rules keep working either way. */
+ const {audience,...rest}=p.data;
+ const {data,error}=await supabase.from("gfk_automation_rules").insert({...rest,...(audience==="all"?{audience}:{}),owner_id:req.ownerId,enabled:false}).select().single();
  if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
 });
 app.post("/api/automation/toggle",auth,async(req:AuthRequest,res)=>{

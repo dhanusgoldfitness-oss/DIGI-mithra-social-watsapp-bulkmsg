@@ -1,5 +1,5 @@
 export type RuleKind = "birthday" | "renewal";
-export type Rule = { kind: RuleKind; language: "en" | "kn"; days_before: number };
+export type Rule = { kind: RuleKind; language: "en" | "kn"; days_before: number; audience?: "language" | "all" };
 export type ContactDates = { id: string; language: string; whatsapp_opt_in: boolean; opted_out_at: string | null; birth_date: string | null; membership_expires_on: string | null };
 
 /** Today's date in India (YYYY-MM-DD), whatever the server clock's zone. */
@@ -25,7 +25,8 @@ export function daysBetween(from: string, to: string): number {
 export function dueContacts(rule: Rule, contacts: ContactDates[], today: string): { id: string; run_key: string }[] {
   const out: { id: string; run_key: string }[] = [];
   for (const c of contacts) {
-    if (!c.whatsapp_opt_in || c.opted_out_at || c.language !== rule.language) continue;
+    if (!c.whatsapp_opt_in || c.opted_out_at) continue;
+    if (rule.audience !== "all" && c.language !== rule.language) continue; // "all" = a bilingual template for everyone
     if (rule.kind === "birthday") { if (c.birth_date && isBirthdayToday(c.birth_date, today)) out.push({ id: c.id, run_key: today.slice(0, 4) }); }
     else if (c.membership_expires_on && daysBetween(today, c.membership_expires_on) === rule.days_before) out.push({ id: c.id, run_key: c.membership_expires_on });
   }

@@ -20,6 +20,11 @@ test("birthday rule: only opted-in, matching language", () => {
   const d = dueContacts(r, [c({ id: "a", birth_date: "1990-03-14" }), c({ id: "b", birth_date: "1990-03-14", language: "kn" }), c({ id: "d", birth_date: "1990-03-14", whatsapp_opt_in: false }), c({ id: "e", birth_date: "1990-03-14", opted_out_at: "2027-01-01T00:00:00Z" })], "2027-03-14");
   assert.deepEqual(d, [{ id: "a", run_key: "2027" }]);
 });
+test("audience 'all' reaches every opted-in contact, whatever their language", () => {
+  const r = { kind: "birthday" as const, language: "en" as const, days_before: 0, audience: "all" as const };
+  const d = dueContacts(r, [c({ id: "a", birth_date: "1990-03-14" }), c({ id: "b", birth_date: "1990-03-14", language: "kn" }), c({ id: "d", birth_date: "1990-03-14", whatsapp_opt_in: false }), c({ id: "e", birth_date: "1990-03-14", language: "kn", opted_out_at: "2027-01-01T00:00:00Z" })], "2027-03-14");
+  assert.deepEqual(d.map(x => x.id), ["a", "b"]); // consent and opt-out still apply
+});
 test("renewal rule fires exactly days_before the expiry and keys on the expiry date", () => {
   const r = { kind: "renewal" as const, language: "en" as const, days_before: 7 };
   const d = dueContacts(r, [c({ id: "a", membership_expires_on: "2027-03-21" }), c({ id: "b", membership_expires_on: "2027-03-22" }), c({ id: "d" })], "2027-03-14");
