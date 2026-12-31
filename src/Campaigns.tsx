@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { MessageSquare, Pause, Play, Plus, ArrowLeft, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, MoreHorizontal, Pause, Play, Plus, ArrowLeft, RefreshCw } from "lucide-react";
 import { api, type Campaign } from "./api";
 import { Chip, Err, Stat, count, fmt, when } from "./ui";
 
@@ -11,24 +11,42 @@ export function summarize(c: Campaign) {
   return { total, read, delivered, failed, sent, pending: (k.queued ?? 0) + (k.sending ?? 0), suppressed: k.suppressed ?? 0 };
 }
 
-export default function Campaigns({ onNew }: { onNew: () => void }) {
-  const [rows, setRows] = useState<Campaign[]>([]); const [err, setErr] = useState(""); const [open, setOpen] = useState<string | null>(null);
+const PAGE = 10;
+const pct = (n: number, d: number) => (d ? `${(n / d * 100).toFixed(2)}%` : "0%");
+const stamp = (c: Campaign) => { const d = new Date(c.scheduled_at ?? c.created_at); return <>{d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}<div className="cell-sub">{d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></>; };
+
+export default function Campaigns({ onNew, query = "" }: { onNew: () => void; query?: string }) {
+  const [rows, setRows] = useState<Campaign[]>([]); const [err, setErr] = useState(""); const [open, setOpen] = useState<string | null>(null); const [page, setPage] = useState(0);
   const load = async () => { try { setRows(await api.campaigns()); setErr(""); } catch (e: any) { setErr(e.message); } };
   useEffect(() => { load(); }, []);
+  useEffect(() => { setPage(0); }, [query]);
   useEffect(() => { if (!rows.some(r => ["processing", "ready", "scheduled"].includes(r.status))) return; const t = setInterval(load, 5000); return () => clearInterval(t); }, [rows]);
   const cur = rows.find(r => r.id === open);
+  const shown = useMemo(() => rows.filter(c => (c.name + c.template_name).toLowerCase().includes(query.toLowerCase())), [rows, query]);
   if (cur) return <Detail c={cur} onBack={() => setOpen(null)} reload={load} />;
+  const n = (st: string[]) => rows.filter(r => st.includes(r.status)).length;
+  const cards: [string, number, string, string][] = [
+    ["Total campaigns", rows.length, "All time", ""], ["Completed", n(["completed"]), pct(n(["completed"]), rows.length), "ok"],
+    ["In progress", n(["processing", "ready"]), pct(n(["processing", "ready"]), rows.length), "warn"], ["Scheduled", n(["scheduled"]), pct(n(["scheduled"]), rows.length), "info"], ["Failed", n(["failed"]), pct(n(["failed"]), rows.length), "bad"]];
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE)); const cur_ = Math.min(page, pages - 1); const view = shown.slice(cur_ * PAGE, cur_ * PAGE + PAGE);
+  const nums = Array.from({ length: pages }, (_, i) => i).filter(i => i < 3 || i === pages - 1 || Math.abs(i - cur_) <= 1);
   return <>
-    <div className="head"><div><h1>Campaigns</h1><p className="sub">Approved WhatsApp templates sent to people you choose</p></div>
-      <button className="btn" onClick={onNew}><Plus size={18} />New campaign</button></div>
+    <div className="page-heading"><div><h1>Broadcast campaigns</h1></div><button className="btn" onClick={onNew}><Plus size={17} />Create campaign</button></div>
     <Err msg={err} />
-    <div className="card chatlist">
-      {rows.map(c => { const s = summarize(c); return <button key={c.id} className="chat" onClick={() => setOpen(c.id)}>
-        <div className="avatar"><MessageSquare size={22} /></div>
-        <div className="mid"><b>{c.name}</b><span className="cell-sub">{c.template_name} · {c.category === "MARKETING" ? "Marketing" : "Utility"} · {fmt(c.recipient_count)} recipients</span></div>
-        <div className="end"><Chip s={c.status} /><span className="cell-sub">{s.total ? `${fmt(s.delivered)} delivered` : when(c.created_at)}</span></div></button>; })}
-      {!rows.length && <div className="pad cell-sub" style={{ textAlign: "center" }}>No campaigns yet. Create your first one.</div>}
-    </div>
+    <div className="statrow">{cards.map(([l, v, note, tone]) => <div className="card stat" key={l}><small>{l}</small><b>{fmt(v)}</b><span className={`tone ${tone}`}>{note}</span></div>)}</div>
+    <div className="card tablecard"><div className="tablehead"><h2>All broadcast campaigns</h2></div>
+      <div className="tablewrap"><table className="ctable"><thead><tr><th>Campaign name</th><th>Status</th><th className="num">Messages</th><th className="num">Sent</th><th className="num">Delivered</th><th className="num">Read</th><th className="num">Failed</th><th>Date &amp; time</th><th></th></tr></thead><tbody>
+        {view.map(c => { const s = summarize(c); const m = c.recipient_count; return <tr key={c.id} className="clickrow" onClick={() => setOpen(c.id)}>
+          <td><b>{c.name}</b><div className="cell-sub">{c.template_name} · {c.category === "MARKETING" ? "Marketing" : "Utility"}</div></td>
+          <td><Chip s={c.status} /></td><td className="num">{fmt(m)}</td><td className="num">{fmt(s.sent)}</td>
+          <td className="num">{fmt(s.delivered)}<div className="tone ok">{pct(s.delivered, m)}</div></td><td className="num">{fmt(s.read)}<div className="tone info">{pct(s.read, m)}</div></td><td className="num">{fmt(s.failed)}<div className="tone bad">{pct(s.failed, m)}</div></td>
+          <td>{stamp(c)}</td><td><button className="iconbtn" aria-label={`Open ${c.name}`} onClick={e => { e.stopPropagation(); setOpen(c.id); }}><MoreHorizontal size={18} /></button></td></tr>; })}
+        {!view.length && <tr><td colSpan={9} className="cell-sub" style={{ textAlign: "center", padding: 32 }}>{query ? "No campaigns match your search." : "No campaigns yet. Create your first one."}</td></tr>}
+      </tbody></table></div>
+      <div className="tablefoot"><span className="cell-sub">Showing {shown.length ? cur_ * PAGE + 1 : 0} to {Math.min(shown.length, cur_ * PAGE + PAGE)} of {fmt(shown.length)} campaigns</span>
+        <div className="pager"><button aria-label="Previous page" disabled={cur_ === 0} onClick={() => setPage(cur_ - 1)}><ChevronLeft size={15} /></button>
+          {nums.map((i, k) => <span key={i} style={{ display: "contents" }}>{k > 0 && i - nums[k - 1] > 1 && <span className="gap">…</span>}<button className={i === cur_ ? "on" : ""} onClick={() => setPage(i)} aria-label={`Page ${i + 1}`} aria-current={i === cur_ ? "page" : undefined}>{i + 1}</button></span>)}
+          <button aria-label="Next page" disabled={cur_ >= pages - 1} onClick={() => setPage(cur_ + 1)}><ChevronRight size={15} /></button></div></div></div>
   </>;
 }
 

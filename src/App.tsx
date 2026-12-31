@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Activity, BarChart3, Bell, Cake, CalendarClock, CalendarDays, CheckCircle2,
   ChevronRight, CircleHelp, ContactRound, Database, FileUp, FileText, FolderOpen,
-  Gauge, Image, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
+  Gauge, Image, Search, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
   RefreshCw, Send, Settings, ShieldCheck, Sparkles, Tags, Users, Workflow,
   type LucideIcon
 } from "lucide-react";
@@ -98,30 +98,34 @@ function Login() {
 
 function Home({email}:{email:string}) {
   const [tab,setTab]=useState<Tab>("overview");
+  const [query,setQuery]=useState(""); const [menu,setMenu]=useState(false);
   const active=groups.flatMap(g=>g.items).find(i=>i.id===tab)!;
+  const search=(v:string)=>{setQuery(v);if(v&&tab!=="contacts"&&tab!=="campaigns")setTab("campaigns");};
   return <div className="app-frame">
-    <header className="topbar">
-      <div className="brand-lockup"><span className="brand-mark">G</span><div className="brand-copy"><b>GFK <span>WHATSAPP SENDER</span></b><small>GOLD FITNESS KENGERI</small></div></div>
-      <div className="topbar-spacer"/>
-      <span className="connection-pill"><span className="connection-dot"/>{DEMO?"Demo workspace":"Owner workspace"}</span>
-      {DEMO&&<span className="chip warn">Demo data</span>}
-      <div className="owner-chip"><span className="owner-avatar">{(email||"O").slice(0,1).toUpperCase()}</span><span className="owner-email">{email}</span></div>
-      {!DEMO&&<button className="top-signout" title="Sign out" aria-label="Sign out" onClick={()=>supabase!.auth.signOut()}><LogOut size={17}/></button>}
-    </header>
-    <div className="app-body">
-      <aside className="sidebar" aria-label="Primary navigation">
-        <div className="sidebar-caption">WORKSPACE</div>
+    <aside className="sidebar" aria-label="Primary navigation">
+      <div className="brand-lockup"><span className="brand-mark">G</span><div className="brand-copy"><b>GFK <span>SENDER</span></b><small>GOLD FITNESS KENGERI</small></div></div>
+      <nav className="nav-scroll">
         {groups.map(group=><section className="nav-group" key={group.label}>
           <div className="nav-group-label">{group.label}</div>
-          {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")} onClick={()=>setTab(item.id)} title={item.label} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={19} strokeWidth={selected?2.35:1.9}/><span className="nav-tooltip">{item.label}</span>{item.id==="new"&&<span className="nav-dot"/>}</button>;})}
+          {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")+(item.ready?"":" soon")} onClick={()=>setTab(item.id)} title={item.ready?item.label:item.label+" (planned)"} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={18} strokeWidth={selected?2.3:1.8}/><span className="nav-label">{item.label}</span>{!item.ready&&<span className="nav-soon">Soon</span>}</button>;})}
         </section>)}
-        <div className="sidebar-bottom"><div className="sidebar-status"><span className="status-orb"/><span>Secure workspace</span></div><div className="sidebar-version">GFK SENDER · V1</div></div>
-      </aside>
+      </nav>
+      <div className="sidebar-bottom"><div className="sidebar-status"><span className="status-orb"/><span>{DEMO?"Demo workspace":"Secure owner workspace"}</span></div></div>
+    </aside>
+    <div className="app-main">
+      <header className="topbar">
+        <label className="topsearch"><Search size={16}/><input value={query} onChange={e=>search(e.target.value)} placeholder="Search campaigns and contacts" aria-label="Search campaigns and contacts"/></label>
+        <div className="topbar-spacer"/>
+        {DEMO&&<span className="chip warn">Demo data</span>}
+        <span className="biz-name">Gold Fitness Kengeri</span>
+        <div className="avatar-wrap"><button className="owner-avatar" aria-label="Account menu" aria-expanded={menu} onClick={()=>setMenu(m=>!m)}>{(email||"O").slice(0,1).toUpperCase()}</button>
+          {menu&&<div className="avatar-menu" role="menu"><div className="avatar-email">{email||"Owner"}</div>{!DEMO&&<button role="menuitem" onClick={()=>supabase!.auth.signOut()}><LogOut size={15}/>Sign out</button>}</div>}</div>
+      </header>
       <main className="main-content">
         <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13}/><b>{active.label}</b></div>
         {tab==="overview"&&<Overview go={setTab}/>}
-        {tab==="contacts"&&<Contacts/>}
-        {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")}/>}
+        {tab==="contacts"&&<Contacts query={query}/>}
+        {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")} query={query}/>}
         {tab==="new"&&<Composer onDone={()=>setTab("campaigns")}/>}
         {tab==="import"&&<ImportPage onDone={()=>{}}/>}
         {tab==="consent"&&<ConsentPage/>}

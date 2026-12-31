@@ -5,9 +5,9 @@ import { Chip, Err, fmt, when } from "./ui";
 
 export const consentKey = (c: Contact) => (c.opted_out_at ? "optedout" : c.whatsapp_opt_in ? "eligible" : "noconsent");
 
-export default function Contacts() {
+export default function Contacts({ query = "" }: { query?: string }) {
   const [rows, setRows] = useState<Contact[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(0);
-  const [q, setQ] = useState(""); const [filter, setFilter] = useState("all"); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const [q, setQ] = useState(query); useEffect(() => setQ(query), [query]); const [filter, setFilter] = useState("all"); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
   const [importing, setImporting] = useState(false); const [adding, setAdding] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [confirmDel, setConfirmDel] = useState(false);
   const toggle = (id: string) => setSel(v => { const n = new Set(v); n.has(id) ? n.delete(id) : n.add(id); return n; });
