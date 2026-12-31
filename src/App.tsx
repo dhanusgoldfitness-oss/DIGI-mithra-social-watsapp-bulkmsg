@@ -1,22 +1,75 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, LogOut, MessageCircle, Send, Users } from "lucide-react";
+import {
+  Activity, BarChart3, Bell, Cake, CalendarClock, CalendarDays, CheckCircle2,
+  ChevronRight, CircleHelp, ContactRound, Database, FileUp, FileText, FolderOpen,
+  Gauge, Image, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
+  RefreshCw, Send, Settings, ShieldCheck, Sparkles, Tags, Users, Workflow,
+  type LucideIcon
+} from "lucide-react";
 import { api, DEMO, supabase, type Campaign } from "./api";
 import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
 
-type Tab = "overview" | "contacts" | "campaigns" | "new";
+type Tab =
+  | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
+  | "new" | "campaigns" | "scheduled" | "templates" | "media" | "conversations"
+  | "inbox" | "delivery" | "automation" | "birthdays" | "renewals" | "offers"
+  | "ai" | "connection" | "health" | "logs" | "settings";
+
+type NavItem = { id: Tab; label: string; icon: LucideIcon; description: string; ready?: boolean };
+type NavGroup = { label: string; items: NavItem[] };
+
+const groups: NavGroup[] = [
+  { label: "Overview", items: [
+    { id: "overview", label: "Dashboard", icon: LayoutDashboard, description: "Campaign and contact overview.", ready: true },
+    { id: "analytics", label: "Analytics & reports", icon: BarChart3, description: "Performance trends, delivery metrics and downloadable campaign reports." }
+  ]},
+  { label: "Contacts", items: [
+    { id: "contacts", label: "All contacts", icon: ContactRound, description: "Search and manage your customer contact records.", ready: true },
+    { id: "import", label: "Import contacts", icon: FileUp, description: "Import CSV and Excel files with consent evidence." },
+    { id: "groups", label: "Contact groups", icon: Users, description: "Organize contacts into reusable customer groups." },
+    { id: "segments", label: "Tags & segments", icon: Tags, description: "Build reusable filters by language, membership or customer type." },
+    { id: "consent", label: "Consent & suppression", icon: ShieldCheck, description: "Review opt-in evidence, opt-outs and suppressed numbers." }
+  ]},
+  { label: "Campaigns", items: [
+    { id: "new", label: "Create campaign", icon: Send, description: "Build a new campaign with approved WhatsApp templates.", ready: true },
+    { id: "campaigns", label: "All campaigns", icon: FolderOpen, description: "Review drafts, queued, active and completed campaigns.", ready: true },
+    { id: "scheduled", label: "Scheduled campaigns", icon: CalendarClock, description: "Review and manage campaigns scheduled for later." },
+    { id: "templates", label: "Message templates", icon: FileText, description: "Browse approved Meta templates and their required parameters." },
+    { id: "media", label: "Media library", icon: Image, description: "Manage campaign images, videos and documents." }
+  ]},
+  { label: "Messaging", items: [
+    { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies." },
+    { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests." },
+    { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages." }
+  ]},
+  { label: "Automation", items: [
+    { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows." },
+    { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates." },
+    { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders." },
+    { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns." },
+    { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review." }
+  ]},
+  { label: "System", items: [
+    { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration." },
+    { id: "health", label: "System health", icon: Activity, description: "Inspect API, database, Redis and worker health." },
+    { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity." },
+    { id: "settings", label: "Settings", icon: Settings, description: "Manage application preferences and owner settings." }
+  ]}
+];
 
 export default function App() {
-  const [session, setSession] = useState<boolean | null>(DEMO ? true : null); const [email, setEmail] = useState(DEMO ? "demo@owner" : "");
+  const [session, setSession] = useState<boolean | null>(DEMO ? true : null);
+  const [email, setEmail] = useState(DEMO ? "demo@owner" : "");
   useEffect(() => {
     if (DEMO || !supabase) return;
     supabase.auth.getSession().then(({ data }) => { setSession(!!data.session); setEmail(data.session?.user.email ?? ""); });
     const { data } = supabase.auth.onAuthStateChange((_e, s) => { setSession(!!s); setEmail(s?.user.email ?? ""); });
     return () => data.subscription.unsubscribe();
   }, []);
-  if (session === null) return null;
+  if (session === null) return <div className="boot"><span className="boot-mark"><MessageCircle size={20}/></span>Loading owner workspace…</div>;
   if (!session) return <Login />;
   return <Home email={email} />;
 }
@@ -30,41 +83,74 @@ function Login() {
     if (error) setErr("Email or password is incorrect"); else { try { await api.me(); } catch (x: any) { await supabase!.auth.signOut(); setErr(x.message || "This account is not the owner"); } }
     setBusy(false);
   };
-  return <div className="loginwrap"><div className="logo"><span className="mark"><MessageCircle size={20} /></span>Gold Fitness Kengeri · WhatsApp Sender</div>
+  return <div className="loginwrap"><div className="logo"><span className="mark"><MessageCircle size={20}/></span>Gold Fitness Kengeri · WhatsApp Sender</div>
     <form className="card logincard" onSubmit={go}>
-      <div><h1 style={{ fontSize: 22 }}>Owner sign in</h1><p className="sub">Private workspace. Only the gym owner can sign in.</p></div>
-      {!configured && <Err msg="Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local, then restart." />}
-      <label className="field"><span>Email</span><input className="input" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-      <label className="field"><span>Password</span><input className="input" type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} required /></label>
-      <Err msg={err} />
-      <button className="btn" disabled={busy || !configured} style={{ justifyContent: "center" }}>{busy ? "Signing in…" : "Sign in"}</button>
-    </form></div>;
+      <div><h1 style={{fontSize:22}}>Owner sign in</h1><p className="sub">Private workspace. Only the gym owner can sign in.</p></div>
+      {!configured && <Err msg="Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local, then restart."/>}
+      <label className="field"><span>Email</span><input className="input" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
+      <label className="field"><span>Password</span><input className="input" type="password" autoComplete="current-password" value={pw} onChange={e=>setPw(e.target.value)} required/></label>
+      <Err msg={err}/>
+      <button className="btn" disabled={busy||!configured} style={{justifyContent:"center"}}>{busy?"Signing in…":"Sign in"}</button>
+    </form>
+  </div>;
 }
 
-function Home({ email }: { email: string }) {
-  const [tab, setTab] = useState<Tab>("overview");
-  const nav: [Tab, string, React.ReactNode][] = [["overview", "Overview", <LayoutDashboard size={20} />], ["contacts", "Contacts", <Users size={20} />], ["campaigns", "Campaigns", <Send size={20} />]];
-  return <>
-    <header className="topbar"><div className="logo"><span className="mark"><MessageCircle size={18} /></span>GFK WhatsApp Sender</div><div className="sp" />
-      {DEMO && <span className="chip warn">Demo data</span>}<span className="who">{email}</span>
-      {!DEMO && <button className="btn sec" style={{ color: "#fff", borderColor: "#ffffff88", minHeight: 34 }} onClick={() => supabase!.auth.signOut()}><LogOut size={16} />Sign out</button>}</header>
-    <div className="shell"><nav className="nav" aria-label="Main">{nav.map(([k, l, i]) => <button key={k} className={tab === k || (k === "campaigns" && tab === "new") ? "on" : ""} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}>{i}{l}</button>)}</nav>
-      <main className="main">
-        {tab === "overview" && <Overview go={setTab} />}
-        {tab === "contacts" && <Contacts />}
-        {tab === "campaigns" && <Campaigns onNew={() => setTab("new")} />}
-        {tab === "new" && <Composer onDone={() => setTab("campaigns")} />}
-      </main></div></>;
+function Home({email}:{email:string}) {
+  const [tab,setTab]=useState<Tab>("overview");
+  const active=groups.flatMap(g=>g.items).find(i=>i.id===tab)!;
+  return <div className="app-frame">
+    <header className="topbar">
+      <div className="brand-lockup"><span className="brand-mark">G</span><div className="brand-copy"><b>GFK <span>WHATSAPP SENDER</span></b><small>GOLD FITNESS KENGERI</small></div></div>
+      <div className="topbar-spacer"/>
+      <span className="connection-pill"><span className="connection-dot"/>{DEMO?"Demo workspace":"Owner workspace"}</span>
+      {DEMO&&<span className="chip warn">Demo data</span>}
+      <div className="owner-chip"><span className="owner-avatar">{(email||"O").slice(0,1).toUpperCase()}</span><span className="owner-email">{email}</span></div>
+      {!DEMO&&<button className="top-signout" title="Sign out" aria-label="Sign out" onClick={()=>supabase!.auth.signOut()}><LogOut size={17}/></button>}
+    </header>
+    <div className="app-body">
+      <aside className="sidebar" aria-label="Primary navigation">
+        <div className="sidebar-caption">WORKSPACE</div>
+        {groups.map(group=><section className="nav-group" key={group.label}>
+          <div className="nav-group-label">{group.label}</div>
+          {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")} onClick={()=>setTab(item.id)} title={item.label} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={19} strokeWidth={selected?2.35:1.9}/><span className="nav-tooltip">{item.label}</span>{item.id==="new"&&<span className="nav-dot"/>}</button>;})}
+        </section>)}
+        <div className="sidebar-bottom"><div className="sidebar-status"><span className="status-orb"/><span>Secure workspace</span></div><div className="sidebar-version">GFK SENDER · V1</div></div>
+      </aside>
+      <main className="main-content">
+        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13}/><b>{active.label}</b></div>
+        {tab==="overview"&&<Overview go={setTab}/>}
+        {tab==="contacts"&&<Contacts/>}
+        {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")}/>}
+        {tab==="new"&&<Composer onDone={()=>setTab("campaigns")}/>}
+        {!["overview","contacts","campaigns","new"].includes(tab)&&<ModulePage item={active}/>}
+      </main>
+    </div>
+  </div>;
 }
 
-function Overview({ go }: { go: (t: Tab) => void }) {
-  const [total, setTotal] = useState<number | null>(null); const [camps, setCamps] = useState<Campaign[]>([]); const [err, setErr] = useState("");
-  useEffect(() => { (async () => { try { const [c, k] = await Promise.all([api.contacts(0, 1), api.campaigns()]); setTotal(c.total); setCamps(k); } catch (e: any) { setErr(e.message); } })(); }, []);
-  const t = camps.reduce((a, c) => { const s = summarize(c); return { sent: a.sent + s.sent, delivered: a.delivered + s.delivered, read: a.read + s.read, failed: a.failed + s.failed }; }, { sent: 0, delivered: 0, read: 0, failed: 0 });
+function ModulePage({item}:{item:NavItem}) {
+  const Icon=item.icon;
+  return <section className="module-page">
+    <div className="module-heading"><div className="module-icon"><Icon size={23}/></div><div><div className="eyebrow">GFK WHATSAPP COMMAND CENTER</div><h1>{item.label}</h1><p>{item.description}</p></div></div>
+    <div className="module-notice"><div className="notice-icon"><CircleHelp size={19}/></div><div><b>Navigation is ready</b><p>This section is included in the application navigation. Its dedicated data view and actions are the next implementation step.</p></div></div>
+    <div className="module-grid">
+      <div className="module-card"><span className="module-card-icon"><ShieldCheck size={18}/></span><b>Owner-only access</b><p>Protected by the GFK owner authentication flow.</p></div>
+      <div className="module-card"><span className="module-card-icon"><Database size={18}/></span><b>Dedicated data layer</b><p>Uses the separate GFK WhatsApp Sender backend and database.</p></div>
+    </div>
+  </section>;
+}
+
+function Overview({go}:{go:(t:Tab)=>void}) {
+  const [total,setTotal]=useState<number|null>(null);const [camps,setCamps]=useState<Campaign[]>([]);const [err,setErr]=useState("");
+  useEffect(()=>{(async()=>{try{const [c,k]=await Promise.all([api.contacts(0,1),api.campaigns()]);setTotal(c.total);setCamps(k);}catch(e:any){setErr(e.message);}})();},[]);
+  const t=camps.reduce((a,c)=>{const s=summarize(c);return{sent:a.sent+s.sent,delivered:a.delivered+s.delivered,read:a.read+s.read,failed:a.failed+s.failed};},{sent:0,delivered:0,read:0,failed:0});
   return <>
-    <div className="head"><div><h1>Overview</h1><p className="sub">Gold Fitness Kengeri · WhatsApp campaigns</p></div><button className="btn" onClick={() => go("new")}><Send size={18} />New campaign</button></div>
-    <Err msg={err} />
-    <div className="stats"><Stat label="Contacts" value={total === null ? "…" : fmt(total)} /><Stat label="Messages sent" value={fmt(t.sent)} /><Stat label="Delivered" value={fmt(t.delivered)} note={t.sent ? `${Math.round(t.delivered / t.sent * 100)}% of sent` : undefined} /><Stat label="Read" value={fmt(t.read)} note={t.failed ? `${fmt(t.failed)} failed` : undefined} /></div>
-    <div className="card pad"><h2 style={{ fontSize: 17, marginBottom: 6 }}>Before you send</h2><p className="hint" style={{ margin: 0 }}>Only contacts with a recorded opt-in can be selected. Anyone who replies STOP is suppressed automatically. Use templates that Meta has approved.</p></div>
+    <div className="page-heading"><div><div className="eyebrow">OWNER OVERVIEW</div><h1>Dashboard</h1><p className="sub">Your Gold Fitness Kengeri messaging activity at a glance.</p></div><button className="btn" onClick={()=>go("new")}><Send size={17}/>Create campaign</button></div>
+    <Err msg={err}/>
+    <div className="stats"><Stat label="Contacts" value={total===null?"…":fmt(total)}/><Stat label="Messages sent" value={fmt(t.sent)}/><Stat label="Delivered" value={fmt(t.delivered)} note={t.sent?`${Math.round(t.delivered/t.sent*100)}% of sent`:undefined}/><Stat label="Read" value={fmt(t.read)} note={t.failed?`${fmt(t.failed)} failed`:undefined}/></div>
+    <div className="dashboard-grid">
+      <div className="card dashboard-panel"><div className="panel-title"><div><div className="eyebrow">QUICK ACTIONS</div><h2>Campaign workspace</h2></div><Send size={19}/></div><p className="hint">Create a campaign, review its recipients and monitor delivery.</p><div className="quick-actions"><button onClick={()=>go("new")}><span><Send size={18}/></span><b>New campaign</b><ChevronRight size={16}/></button><button onClick={()=>go("contacts")}><span><Users size={18}/></span><b>Manage contacts</b><ChevronRight size={16}/></button><button onClick={()=>go("campaigns")}><span><FolderOpen size={18}/></span><b>Campaign history</b><ChevronRight size={16}/></button></div></div>
+      <div className="card dashboard-panel"><div className="panel-title"><div><div className="eyebrow">SAFE MESSAGING</div><h2>Before you send</h2></div><ShieldCheck size={20}/></div><div className="safety-list"><div><CheckCircle2 size={17}/><span>Use approved Meta message templates.</span></div><div><CheckCircle2 size={17}/><span>Select only contacts with recorded opt-in.</span></div><div><CheckCircle2 size={17}/><span>Respect STOP and other opt-out requests.</span></div><div><CheckCircle2 size={17}/><span>Review the recipient list before queueing.</span></div></div></div>
+    </div>
   </>;
 }
