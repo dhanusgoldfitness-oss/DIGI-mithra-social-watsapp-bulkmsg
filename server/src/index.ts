@@ -45,14 +45,14 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
   const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??"")});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields"});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
-  valid.push({owner_id:req.ownerId,...parsed.data,phone_e164:parsed.data.phone,whatsapp_opt_in:true});
+  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:new Date().toISOString()});
  }
  let inserted=0,duplicates=0;
  for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
  res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,invalid_rows:invalid.slice(0,100),note:"Rows without verified opt-in were excluded."});
 });
 app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
- const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),audience:"".constructor as any}).passthrough();
+ const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional()});
  const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"Invalid campaign fields",details:parsed.error.flatten()});
  const body=req.body;
  const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
@@ -72,7 +72,7 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  for(let i=0;i<recipients.length;i+=500){const {error}=await supabase.from("gfk_campaign_recipients").insert(recipients.slice(i,i+500));if(error)return res.status(500).json({error:error.message});}
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
  if(ue)return res.status(500).json({error:ue.message});
- if(!campaign.scheduled_at)await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`});
+ const delay=campaign.scheduled_at?Math.max(0,new Date(campaign.scheduled_at).getTime()-Date.now()):0;\n await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`,delay});
  res.json({campaign_id:campaign.id,eligible_recipients:recipients.length,status:campaign.scheduled_at?"scheduled":"queued"});
 });
 app.get("/webhooks/whatsapp", (req,res)=>{
