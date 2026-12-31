@@ -1,28 +1,70 @@
-import { useMemo, useState } from "react";
-import { Activity, BarChart3, CalendarClock, CheckCircle2, FileSpreadsheet, Image, Languages, LayoutDashboard, MessageCircle, Plus, Send, Settings, Users, Video, ShieldCheck, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { LayoutDashboard, LogOut, MessageCircle, Send, Users } from "lucide-react";
+import { api, DEMO, supabase, type Campaign } from "./api";
+import Contacts from "./Contacts";
+import Campaigns, { summarize } from "./Campaigns";
+import Composer from "./Composer";
+import { Err, Stat, fmt } from "./ui";
 
-type Campaign = { name:string; channel:string; audience:number; status:string; date:string };
-const initial:Campaign[] = [
-  {name:"New Year Membership Offer",channel:"Image + template",audience:0,status:"Draft",date:"Not scheduled"},
-  {name:"Membership Renewal Reminder",channel:"Utility template",audience:0,status:"Draft",date:"Not scheduled"}
-];
-export default function App(){
-  const [tab,setTab]=useState("Overview"); const [campaigns,setCampaigns]=useState(initial); const [showNew,setShowNew]=useState(false); const [name,setName]=useState(""); const [lang,setLang]=useState("Kannada + English"); const [search,setSearch]=useState("");
-  const items=[["Overview",LayoutDashboard],["Contacts",Users],["Campaigns",Send],["Templates",MessageCircle],["Schedule",CalendarClock],["Reports",BarChart3],["Settings",Settings]] as const;
-  const filtered=useMemo(()=>campaigns.filter(c=>c.name.toLowerCase().includes(search.toLowerCase())),[campaigns,search]);
-  function createDraft(){ if(!name.trim())return; setCampaigns(v=>[{name:name.trim(),channel:"Text / media",audience:0,status:"Draft",date:"Not scheduled"},...v]); setName("");setShowNew(false);setTab("Campaigns"); }
-  return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brandmark">GF</div><div><b>GOLD FITNESS</b><small>WHATSAPP SENDER</small></div></div><div className="navlabel">WORKSPACE</div>{items.map(([label,Icon])=><button key={label} className={tab===label?"nav active":"nav"} onClick={()=>setTab(label)}><Icon size={18}/>{label}</button>)}<div className="sidebottom"><ShieldCheck size={18}/><span>Owner workspace<br/><small>Private access only</small></span></div></aside>
-  <main className="main"><header><div><div className="eyebrow">GOLD FITNESS KENGERI</div><h1>{tab}</h1></div><div className="header-right"><span className="lang"><Languages size={16}/>{lang}</span><span className="avatar">GF</span></div></header>
-  {tab==="Overview"&&<><section className="welcome"><div><div className="eyebrow light">CAMPAIGN CONTROL CENTRE</div><h2>Reach your members.<br/>Keep them moving.</h2><p>Manage approved WhatsApp campaigns for Gold Fitness Kengeri.</p><button className="primary" onClick={()=>setShowNew(true)}><Plus size={17}/> Create campaign</button></div><div className="heroicon"><MessageCircle size={84}/></div></section><div className="stats"><Stat icon={<Users/>} title="Contacts" value="Not connected" note="Import consented contacts"/><Stat icon={<Send/>} title="Messages sent" value="—" note="Available after API setup"/><Stat icon={<CalendarClock/>} title="Scheduled" value="0" note="No active schedules"/><Stat icon={<Activity/>} title="Delivery status" value="Waiting" note="Webhook connection pending"/></div><section className="panel"><div className="panelhead"><div><h3>Recent campaigns</h3><p>Your campaign drafts and activity</p></div><button className="ghost" onClick={()=>setTab("Campaigns")}>View all</button></div><CampaignRows rows={campaigns.slice(0,3)}/></section></>}
-  {tab==="Campaigns"&&<section className="panel"><div className="panelhead"><div><h3>Campaigns</h3><p>Create and manage text, image and video campaigns.</p></div><button className="primary" onClick={()=>setShowNew(true)}><Plus size={16}/> New campaign</button></div><div className="search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search campaigns"/></div><CampaignRows rows={filtered}/></section>}
-  {tab==="Contacts"&&<section className="panel"><h3>Contact manager</h3><p>Import an Excel or CSV file after the secure contact database is connected.</p><div className="drop"><FileSpreadsheet size={34}/><b>Import member contacts</b><span>Excel (.xlsx) or CSV · phone, name, language, consent and consent source</span><button className="secondary" disabled>Import will activate after backend setup</button></div><p className="muted">Only contacts with recorded WhatsApp opt-in can be selected for marketing campaigns. Opt-outs are suppressed automatically.</p></section>}
-  {tab==="Templates"&&<section className="panel"><h3>Message templates</h3><p>Approved WhatsApp templates will appear here.</p><div className="templategrid"><Template title="Membership renewal" type="UTILITY" text="Hello {{name}}, your Gold Fitness membership is due for renewal on {{date}}."/><Template title="New Year offer" type="MARKETING" text="Hello {{name}}, discover our latest Gold Fitness membership offer."/></div><p className="muted">Kannada and English versions will be stored as separate approved templates where required.</p></section>}
-  {tab==="Schedule"&&<section className="panel"><h3>Campaign scheduler</h3><p>Scheduled delivery will use the Asia/Kolkata timezone and a durable job queue.</p><div className="empty"><CalendarClock size={32}/><b>No scheduled campaigns</b><span>Create a campaign to schedule it.</span></div></section>}
-  {tab==="Reports"&&<section className="panel"><h3>Delivery reports</h3><p>Live counts will populate from WhatsApp status webhooks.</p><div className="stats compact"><Stat title="Sent" value="—"/><Stat title="Delivered" value="—"/><Stat title="Read" value="—"/><Stat title="Failed" value="—"/></div><p className="muted">No delivery figures are shown until real webhook events are received.</p></section>}
-  {tab==="Settings"&&<section className="panel"><h3>Connected business</h3><p>Dhanus Gold fitness · selected business</p><div className="settingrow"><span>WhatsApp API connection</span><b className="pending">Setup review required</b></div><div className="settingrow"><span>Default language</span><b>{lang}</b></div><div className="settingrow"><span>Production safety</span><b className="ok">Separate from DGF Command</b></div><div className="settingrow"><span>Sender number</span><b>Awaiting selection</b></div></section>}
-  <footer>GFK WhatsApp Sender · Private owner workspace · Not connected for live sending yet</footer></main>
-  {showNew&&<div className="modalback" onClick={()=>setShowNew(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="panelhead"><h3>New campaign draft</h3><button className="ghost" onClick={()=>setShowNew(false)}>Close</button></div><label>Campaign name</label><input className="field" value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. January membership offer"/><label>Message language</label><select className="field" value={lang} onChange={e=>setLang(e.target.value)}><option>Kannada + English</option><option>Kannada</option><option>English</option></select><div className="notice">This creates a local draft only. No WhatsApp message will be sent.</div><button className="primary full" onClick={createDraft}>Save draft</button></div></div>}</div>
+type Tab = "overview" | "contacts" | "campaigns" | "new";
+
+export default function App() {
+  const [session, setSession] = useState<boolean | null>(DEMO ? true : null); const [email, setEmail] = useState(DEMO ? "demo@owner" : "");
+  useEffect(() => {
+    if (DEMO || !supabase) return;
+    supabase.auth.getSession().then(({ data }) => { setSession(!!data.session); setEmail(data.session?.user.email ?? ""); });
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => { setSession(!!s); setEmail(s?.user.email ?? ""); });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (session === null) return null;
+  if (!session) return <Login />;
+  return <Home email={email} />;
 }
-function Stat({icon,title,value,note}:{icon?:React.ReactNode;title:string;value:string;note?:string}){return <div className="stat">{icon&&<div className="staticon">{icon}</div>}<span>{title}</span><strong>{value}</strong>{note&&<small>{note}</small>}</div>}
-function CampaignRows({rows}:{rows:Campaign[]}){return <div className="rows">{rows.length?rows.map((r,i)=><div className="campaignrow" key={i}><div className="campaignicon"><MessageCircle size={18}/></div><div className="campaignname"><b>{r.name}</b><small>{r.channel} · {r.audience} recipients</small></div><span className="draft">{r.status}</span><span className="date">{r.date}</span></div>):<div className="empty">No campaigns found.</div>}</div>}
-function Template({title,type,text}:{title:string;type:string;text:string}){return <div className="template"><div><b>{title}</b><span className={type==="UTILITY"?"utility":"marketing"}>{type}</span></div><p>{text}</p><small>Approval status: not checked</small></div>}
+
+function Login() {
+  const [email, setEmail] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const configured = !!import.meta.env.VITE_SUPABASE_URL && !!import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr("");
+    const { error } = await supabase!.auth.signInWithPassword({ email, password: pw });
+    if (error) setErr("Email or password is incorrect"); else { try { await api.me(); } catch (x: any) { await supabase!.auth.signOut(); setErr(x.message || "This account is not the owner"); } }
+    setBusy(false);
+  };
+  return <div className="loginwrap"><div className="logo"><span className="mark"><MessageCircle size={20} /></span>Gold Fitness Kengeri · WhatsApp Sender</div>
+    <form className="card logincard" onSubmit={go}>
+      <div><h1 style={{ fontSize: 22 }}>Owner sign in</h1><p className="sub">Private workspace. Only the gym owner can sign in.</p></div>
+      {!configured && <Err msg="Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local, then restart." />}
+      <label className="field"><span>Email</span><input className="input" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></label>
+      <label className="field"><span>Password</span><input className="input" type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} required /></label>
+      <Err msg={err} />
+      <button className="btn" disabled={busy || !configured} style={{ justifyContent: "center" }}>{busy ? "Signing in…" : "Sign in"}</button>
+    </form></div>;
+}
+
+function Home({ email }: { email: string }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const nav: [Tab, string, React.ReactNode][] = [["overview", "Overview", <LayoutDashboard size={20} />], ["contacts", "Contacts", <Users size={20} />], ["campaigns", "Campaigns", <Send size={20} />]];
+  return <>
+    <header className="topbar"><div className="logo"><span className="mark"><MessageCircle size={18} /></span>GFK WhatsApp Sender</div><div className="sp" />
+      {DEMO && <span className="chip warn">Demo data</span>}<span className="who">{email}</span>
+      {!DEMO && <button className="btn sec" style={{ color: "#fff", borderColor: "#ffffff88", minHeight: 34 }} onClick={() => supabase!.auth.signOut()}><LogOut size={16} />Sign out</button>}</header>
+    <div className="shell"><nav className="nav" aria-label="Main">{nav.map(([k, l, i]) => <button key={k} className={tab === k || (k === "campaigns" && tab === "new") ? "on" : ""} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}>{i}{l}</button>)}</nav>
+      <main className="main">
+        {tab === "overview" && <Overview go={setTab} />}
+        {tab === "contacts" && <Contacts />}
+        {tab === "campaigns" && <Campaigns onNew={() => setTab("new")} />}
+        {tab === "new" && <Composer onDone={() => setTab("campaigns")} />}
+      </main></div></>;
+}
+
+function Overview({ go }: { go: (t: Tab) => void }) {
+  const [total, setTotal] = useState<number | null>(null); const [camps, setCamps] = useState<Campaign[]>([]); const [err, setErr] = useState("");
+  useEffect(() => { (async () => { try { const [c, k] = await Promise.all([api.contacts(0, 1), api.campaigns()]); setTotal(c.total); setCamps(k); } catch (e: any) { setErr(e.message); } })(); }, []);
+  const t = camps.reduce((a, c) => { const s = summarize(c); return { sent: a.sent + s.sent, delivered: a.delivered + s.delivered, read: a.read + s.read, failed: a.failed + s.failed }; }, { sent: 0, delivered: 0, read: 0, failed: 0 });
+  return <>
+    <div className="head"><div><h1>Overview</h1><p className="sub">Gold Fitness Kengeri · WhatsApp campaigns</p></div><button className="btn" onClick={() => go("new")}><Send size={18} />New campaign</button></div>
+    <Err msg={err} />
+    <div className="stats"><Stat label="Contacts" value={total === null ? "…" : fmt(total)} /><Stat label="Messages sent" value={fmt(t.sent)} /><Stat label="Delivered" value={fmt(t.delivered)} note={t.sent ? `${Math.round(t.delivered / t.sent * 100)}% of sent` : undefined} /><Stat label="Read" value={fmt(t.read)} note={t.failed ? `${fmt(t.failed)} failed` : undefined} /></div>
+    <div className="card pad"><h2 style={{ fontSize: 17, marginBottom: 6 }}>Before you send</h2><p className="hint" style={{ margin: 0 }}>Only contacts with a recorded opt-in can be selected. Anyone who replies STOP is suppressed automatically. Use templates that Meta has approved.</p></div>
+  </>;
+}

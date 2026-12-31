@@ -34,3 +34,8 @@ export function countBodyParams(bodyText: string): number {
   const nums = [...bodyText.matchAll(/\{\{(\d+)\}\}/g)].map(m => Number(m[1]));
   return nums.length ? Math.max(...nums) : 0;
 }
+
+/** The language code Meta expects for the template: an explicit exact code wins, else en/kn. */
+export function metaLanguageCode(c: { template_language_code?: string | null; language: string }): string {
+  return c.template_language_code || c.language;
+}

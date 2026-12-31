@@ -2,7 +2,7 @@ import "dotenv/config";
 import {Worker} from "bullmq";
 import { Redis as IORedis } from "ioredis";
 import {createClient} from "@supabase/supabase-js";
-import {buildComponents,type ParamSpec} from "./template.js";
+import {buildComponents,metaLanguageCode,type ParamSpec} from "./template.js";
 import {sendWithRetry,finalStatus,type Counts} from "./send.js";
 
 const connection=new IORedis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
@@ -63,7 +63,7 @@ const worker=new Worker("gfk-whatsapp-delivery",async job=>{
     const components=buildComponents((campaign.template_params??[]) as ParamSpec[],contact,campaign.media_url?{url:campaign.media_url,type:campaign.media_type??"image"}:null);
     if(!Array.isArray(components)){await setRecipient(recipient.id,{status:"failed",error_code:"PARAM_INVALID",error_message:components.error});continue;}
     if(dryRun){await setRecipient(recipient.id,{status:"accepted",provider_message_id:`dry-run-${recipient.id}`});continue;}
-    const payload={messaging_product:"whatsapp",to:contact.phone_e164,type:"template",template:{name:campaign.template_name,language:{code:campaign.language},components}};
+    const payload={messaging_product:"whatsapp",to:contact.phone_e164,type:"template",template:{name:campaign.template_name,language:{code:metaLanguageCode(campaign)},components}};
     const result=await sendWithRetry({fetchFn:fetch as any,sleep},`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify(payload)});
     if(result.ok)await setRecipient(recipient.id,{status:"accepted",provider_message_id:result.messageId});
     else await setRecipient(recipient.id,{status:"failed",error_code:result.code,error_message:`${result.message} (after ${result.attempts} attempt${result.attempts===1?"":"s"})`});

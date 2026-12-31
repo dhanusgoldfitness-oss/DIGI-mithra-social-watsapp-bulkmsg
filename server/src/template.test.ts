@@ -26,3 +26,9 @@ test("countBodyParams", () => {
   assert.equal(countBodyParams("Hi {{1}}, save {{2}} at {{1}}"), 2);
   assert.equal(countBodyParams("No vars"), 0);
 });
+
+import { metaLanguageCode } from "./template.js";
+test("metaLanguageCode prefers explicit code", () => {
+  assert.equal(metaLanguageCode({ template_language_code: "en_US", language: "en" }), "en_US");
+  assert.equal(metaLanguageCode({ template_language_code: null, language: "kn" }), "kn");
+});
