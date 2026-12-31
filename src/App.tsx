@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Activity, BarChart3, Bell, Cake, CalendarClock, CalendarDays, CheckCircle2,
   ChevronRight, CircleHelp, ContactRound, Database, FileUp, FileText, FolderOpen,
-  Gauge, Image, Search, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
+  Gauge, Image, Menu, Search, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
   RefreshCw, Send, Settings, ShieldCheck, Sparkles, Tags, Users, Workflow,
   type LucideIcon
 } from "lucide-react";
@@ -106,18 +106,20 @@ function Home({email}:{email:string}) {
   const active=groups.flatMap(g=>g.items).find(i=>i.id===tab)!;
   const search=(v:string)=>{setQuery(v);if(v&&tab!=="contacts"&&tab!=="campaigns")setTab("campaigns");};
   return <div className="app-frame">
-    <aside className="sidebar" aria-label="Primary navigation">
+    <div className={"nav-backdrop"+(menu?" show":"")} onClick={()=>setMenu(false)} aria-hidden="true"/>
+    <aside className={"sidebar"+(menu?" open":"")} aria-label="Primary navigation">
       <div className="brand-lockup"><span className="brand-mark">G</span><div className="brand-copy"><b>GFK <span>SENDER</span></b><small>GOLD FITNESS KENGERI</small></div></div>
       <nav className="nav-scroll">
         {groups.map(group=><section className="nav-group" key={group.label}>
           <div className="nav-group-label">{group.label}</div>
-          {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")+(item.ready?"":" soon")} onClick={()=>setTab(item.id)} title={item.ready?item.label:item.label+" (planned)"} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={18} strokeWidth={selected?2.3:1.8}/><span className="nav-label">{item.label}</span>{!item.ready&&<span className="nav-soon">Soon</span>}</button>;})}
+          {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")+(item.ready?"":" soon")} onClick={()=>{setTab(item.id);setMenu(false);}} title={item.ready?item.label:item.label+" (planned)"} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={18} strokeWidth={selected?2.3:1.8}/><span className="nav-label">{item.label}</span>{!item.ready&&<span className="nav-soon">Soon</span>}</button>;})}
         </section>)}
       </nav>
       <div className="sidebar-bottom"><div className="sidebar-status"><span className="status-orb"/><span>{DEMO?"Demo workspace":"Secure owner workspace"}</span></div></div>
     </aside>
     <div className="app-main">
       <header className="topbar">
+        <button className="menu-btn" onClick={()=>setMenu(m=>!m)} aria-label={menu?"Close menu":"Open menu"} aria-expanded={menu}><Menu size={22}/></button>
         <label className="topsearch"><Search size={16}/><input value={query} onChange={e=>search(e.target.value)} placeholder="Search campaigns and contacts" aria-label="Search campaigns and contacts"/></label>
         <div className="topbar-spacer"/>
         {DEMO&&<span className="chip warn">Demo data</span>}

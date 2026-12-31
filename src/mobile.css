@@ -1,0 +1,50 @@
+/* Phone and small-tablet layout. Loaded last so it wins over styles.css and theme.css. */
+.menu-btn,.nav-backdrop{display:none}
+.split{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:16px;align-items:start}
+html,body{max-width:100%}
+.main-content,.app-main{min-width:0}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+
+@media (max-width:900px){
+  body{overflow-x:hidden}
+  .app-frame{display:block}
+  /* the sidebar becomes a slide-out drawer with full labels */
+  .sidebar{position:fixed;top:0;left:0;bottom:0;height:100dvh;width:min(300px,86vw);transform:translateX(-105%);transition:transform .2s ease;z-index:60;display:flex;flex-direction:column;align-items:stretch;overflow:hidden;max-height:none;min-height:0;gap:0;margin:0;border-right:1px solid var(--line);border-bottom:0;box-shadow:none;padding:0}
+  .sidebar.open{transform:none;box-shadow:8px 0 30px rgba(0,0,0,.5)}
+  .sidebar .brand-lockup{height:64px;padding:0 16px;flex:none}
+  .sidebar .brand-copy{display:block}
+  .sidebar .nav-scroll{display:block;flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;padding:8px 10px 16px}
+  .sidebar .nav-group{display:block;min-width:0;width:auto;padding:0 0 8px;border:0}
+  .sidebar .nav-group-label{display:block}
+  .sidebar .nav-item{width:100%;height:46px;padding:0 12px;justify-content:flex-start;flex:none}
+  .sidebar .nav-label,.sidebar .nav-soon{display:inline}
+  .sidebar .sidebar-bottom{display:flex}
+  .nav-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:55;opacity:0;pointer-events:none;transition:opacity .2s}
+  .nav-backdrop.show{opacity:1;pointer-events:auto}
+  .menu-btn{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
+
+  .topbar{padding:0 12px;gap:10px;height:60px;position:sticky;top:0}
+  .topsearch{min-width:0;flex:1;width:auto}
+  .topsearch input{min-width:0;width:100%}
+  .topbar-spacer{display:none}
+  .biz-name{display:none}
+  .main-content{padding:16px 14px 40px}
+  .page-heading{align-items:flex-start;flex-direction:column;gap:12px}
+  .page-heading .row{width:100%}
+  .page-heading h1{font-size:24px}
+  .split,.cols,.grid2{grid-template-columns:minmax(0,1fr)}
+  .card.pad{padding:14px}
+  table{font-size:13px}
+  th,td{padding:10px 10px}
+  .modal{width:100%;max-width:100%;max-height:92dvh;border-radius:16px 16px 0 0}
+  .modalback{align-items:end;padding:0}
+  .confirmbar{flex-wrap:wrap;gap:10px}
+}
+@media (max-width:520px){
+  .topbar .chip{display:none}
+  .topsearch input::placeholder{font-size:13px}
+  .stats,.statrow{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .page-heading .row{flex-wrap:wrap}
+  .page-heading select.input{flex:1;min-width:0;width:auto!important}
+  td .btn,td .btn.sec{padding:7px 10px;font-size:13px}
+}

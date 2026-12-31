@@ -48,7 +48,7 @@ export function LabelsPage({ kind, onSend }: { kind: "group" | "tag"; onSend: (i
       <div className="row" style={{ justifyContent: "space-between" }}><span><b>{segBusy ? "…" : fmt(segRows.length)}</b> opted-in contacts match{segTags.length > 1 ? " (any of the chosen tags)" : ""}</span>
         <button className="btn" disabled={!segRows.length} onClick={() => onSend(segRows.map(r => r.id), `${segLang === "kn" ? "Kannada" : segLang === "en" ? "English" : "Segment"} contacts`)}><Send size={16} />Create campaign</button></div>
     </div>}
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 300px) 1fr", gap: 16, alignItems: "start" }}>
+    <div className="split">
       <div className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="row"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder={c.ph} maxLength={60} aria-label={`New ${c.noun} name`} onKeyDown={e => { if (e.key === "Enter" && name.trim()) create(); }} /><button className="iconbtn" disabled={!name.trim()} onClick={create} aria-label={`Add ${c.noun}`}><Plus size={18} /></button></div>
         {mine.map(l => <button key={l.id} className={"nav-item" + (l.id === cur?.id ? " active" : "")} style={{ width: "100%", justifyContent: "space-between" }} onClick={() => setSel(l.id)}><b>{l.name}</b><span className="cell-sub">{fmt(l.count)}</span></button>)}

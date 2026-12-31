@@ -156,7 +156,7 @@ export function ConversationsPage() {
   return <><Head eyebrow="MESSAGING" title="Live conversations" sub="Replies grouped by customer. View only: reply from the WhatsApp Business app on your phone." right={<button className="iconbtn" onClick={load} aria-label="Refresh"><RefreshCw size={18} /></button>} />
     <Err msg={err} />
     {!threads.length && !busy ? <div className="card pad cell-sub" style={{ textAlign: "center" }}>No conversations yet. When a contact replies, the thread appears here.</div> :
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 320px) 1fr", gap: 16, alignItems: "start" }}>
+    <div className="split">
       <div className="card" style={{ padding: 8 }}>{threads.map(t => { const last = t.msgs[t.msgs.length - 1]; const on = t.phone === cur?.phone;
         return <button key={t.phone} className={"nav-item" + (on ? " active" : "")} style={{ width: "100%", height: "auto", flexDirection: "column", alignItems: "flex-start", padding: "10px 12px" }} onClick={() => setSel(t.phone)}>
           <b>{nameOf(t.msgs)}</b><span className="cell-sub" style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{last.body || `(${last.msg_type})`}</span></button>; })}</div>
