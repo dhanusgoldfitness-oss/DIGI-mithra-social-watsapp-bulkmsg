@@ -18,7 +18,7 @@ export function LabelsPage({ kind, onSend }: { kind: "group" | "tag"; onSend: (i
   const [labels, setLabels] = useState<Label[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
   const [name, setName] = useState(""); const [sel, setSel] = useState(""); const [members, setMembers] = useState<Contact[]>([]); const [mBusy, setMBusy] = useState(false);
   const [adding, setAdding] = useState(false); const [pool, setPool] = useState<Contact[]>([]); const [q, setQ] = useState(""); const [pick, setPick] = useState<Set<string>>(new Set());
-  const [segLang, setSegLang] = useState<"" | "en" | "kn">(""); const [segTags, setSegTags] = useState<string[]>([]); const [segRows, setSegRows] = useState<Contact[]>([]); const [segBusy, setSegBusy] = useState(false);
+  const [segEn, setSegEn] = useState(true); const [segKn, setSegKn] = useState(true); const [segTags, setSegTags] = useState<string[]>([]); const [segRows, setSegRows] = useState<Contact[]>([]); const [segBusy, setSegBusy] = useState(false);
 
   const mine = useMemo(() => labels.filter(l => l.kind === kind), [labels, kind]);
   const cur = mine.find(l => l.id === sel) ?? mine[0];
@@ -26,7 +26,7 @@ export function LabelsPage({ kind, onSend }: { kind: "group" | "tag"; onSend: (i
   useEffect(load, []);
   const loadMembers = (id: string) => { setMBusy(true); api.segment({ labels: [id], all: true }).then(r => setMembers(r.data)).catch(e => setErr(e.message)).finally(() => setMBusy(false)); };
   useEffect(() => { if (cur) loadMembers(cur.id); else setMembers([]); }, [cur?.id]);
-  useEffect(() => { if (kind !== "tag") return; setSegBusy(true); api.segment({ language: segLang, labels: segTags }).then(r => setSegRows(r.data)).catch(e => setErr(e.message)).finally(() => setSegBusy(false)); }, [kind, segLang, segTags.join(",")]);
+  useEffect(() => { if (kind !== "tag") return; setSegBusy(true); api.segment({ labels: segTags }).then(r => setSegRows(r.data)).catch(e => setErr(e.message)).finally(() => setSegBusy(false)); }, [kind, segTags.join(",")]);
 
   const create = () => { setErr(""); api.createLabel(name.trim(), kind).then(l => { setName(""); setSel(l.id); load(); }).catch(e => setErr(e.message)); };
   const remove = () => { if (!cur || !confirm(`Delete the ${c.noun} “${cur.name}”? The contacts stay; only the ${c.noun} is removed.`)) return; api.deleteLabel(cur.id).then(() => { setSel(""); load(); }).catch(e => setErr(e.message)); };
@@ -36,17 +36,23 @@ export function LabelsPage({ kind, onSend }: { kind: "group" | "tag"; onSend: (i
   const candidates = useMemo(() => pool.filter(p => !inLabel.has(p.id) && (p.display_name + p.phone_e164).toLowerCase().includes(q.toLowerCase())).slice(0, 100), [pool, inLabel, q]);
   const eligible = members.filter(m => consentKey(m) === "eligible");
   const tags = labels.filter(l => l.kind === "tag");
+  const segBothIds = segRows.filter(r => (r.language === "en" && segEn) || (r.language === "kn" && segKn)).map(r => r.id);
+  const segEnRows = segRows.filter(r => r.language === "en"); const segKnRows = segRows.filter(r => r.language === "kn");
 
   return <><Head eyebrow={c.eyebrow} title={c.title} sub={c.sub} /><Err msg={err} />
     {kind === "tag" && <div className="card pad" style={{ marginBottom: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <h2 style={{ fontSize: 17 }}>Segment builder</h2>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        <select className="input" style={{ width: 170 }} value={segLang} onChange={e => setSegLang(e.target.value as "" | "en" | "kn")} aria-label="Language"><option value="">Any language</option><option value="en">English</option><option value="kn">Kannada</option></select>
+        <button className={"btn " + (segEn ? "" : "sec")} aria-pressed={segEn} onClick={() => setSegEn(v => !v)}>English</button><button className={"btn " + (segKn ? "" : "sec")} aria-pressed={segKn} onClick={() => setSegKn(v => !v)}>ಕನ್ನಡ Kannada</button>
         {tags.map(t => <button key={t.id} className={"btn " + (segTags.includes(t.id) ? "" : "sec")} onClick={() => setSegTags(v => v.includes(t.id) ? v.filter(x => x !== t.id) : [...v, t.id])}>{t.name}</button>)}
         {!tags.length && <span className="cell-sub">Create a tag below to filter by it.</span>}
       </div>
-      <div className="row" style={{ justifyContent: "space-between" }}><span><b>{segBusy ? "…" : fmt(segRows.length)}</b> opted-in contacts match{segTags.length > 1 ? " (any of the chosen tags)" : ""}</span>
-        <button className="btn" disabled={!segRows.length} onClick={() => onSend(segRows.map(r => r.id), `${segLang === "kn" ? "Kannada" : segLang === "en" ? "English" : "Segment"} contacts`)}><Send size={16} />Create campaign</button></div>
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}><span><b>{segBusy ? "…" : fmt((segEn ? segEnRows.length : 0) + (segKn ? segKnRows.length : 0))}</b> opted-in contacts match{segTags.length > 1 ? " (any of the chosen tags)" : ""}{!segBusy && <span className="cell-sub"> · English {fmt(segEnRows.length)} · Kannada {fmt(segKnRows.length)}</span>}</span>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <button className="btn" disabled={!segBothIds.length} onClick={() => onSend(segBothIds, "Bilingual segment")}><Send size={16} />English + Kannada in one message ({fmt(segBothIds.length)})</button>
+          <button className="btn sec" disabled={!segEn || !segEnRows.length} onClick={() => onSend(segEnRows.map(r => r.id), "English segment")}><Send size={16} />English campaign ({fmt(segEnRows.length)})</button>
+          <button className="btn sec" disabled={!segKn || !segKnRows.length} onClick={() => onSend(segKnRows.map(r => r.id), "Kannada segment")}><Send size={16} />Kannada campaign ({fmt(segKnRows.length)})</button></div></div>
+      <span className="cell-sub">"English + Kannada in one message" uses the bilingual template (gfk_new_year_offer_bilingual) once Meta approves it. The two single-language buttons use the English or Kannada template.</span>
     </div>}
     <div className="split">
       <div className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
