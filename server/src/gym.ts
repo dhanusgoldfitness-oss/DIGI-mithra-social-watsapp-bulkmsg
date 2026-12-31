@@ -31,3 +31,18 @@ export function existingContactUpdates(valid: Array<Record<string, any>>, insert
   }
   return out;
 }
+
+/** Orders contact ids by gym ID as a number (2 before 10), then by text; contacts without a gym ID go last. */
+export function sortByGymId<T extends { id: string; gym_member_id: string | null }>(rows: T[]): T[] {
+  const n = (v: string | null) => { const t = String(v ?? "").trim(); return /^\d+$/.test(t) ? Number(t) : null; };
+  return [...rows].sort((a, b) => {
+    const x = n(a.gym_member_id), y = n(b.gym_member_id);
+    if (x !== null && y !== null) return x - y || a.id.localeCompare(b.id);
+    if (x !== null) return -1;
+    if (y !== null) return 1;
+    const ea = !String(a.gym_member_id ?? "").trim(), eb = !String(b.gym_member_id ?? "").trim();
+    if (ea !== eb) return ea ? 1 : -1;
+    const t = String(a.gym_member_id ?? "").localeCompare(String(b.gym_member_id ?? ""));
+    return t || a.id.localeCompare(b.id);
+  });
+}

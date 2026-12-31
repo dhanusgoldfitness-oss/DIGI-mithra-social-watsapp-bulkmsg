@@ -10,12 +10,12 @@ export const pkgLine = (c: Contact) => [c.membership_expires_on ? "Expires " + w
 
 export default function Contacts({ query = "" }: { query?: string }) {
   const [rows, setRows] = useState<Contact[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(0);
-  const [q, setQ] = useState(query); useEffect(() => setQ(query), [query]); const [filter, setFilter] = useState("all"); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const [q, setQ] = useState(query); useEffect(() => setQ(query), [query]); const [filter, setFilter] = useState("all"); const [sort, setSort] = useState<"recent" | "gym">("gym"); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
   const [importing, setImporting] = useState(false); const [adding, setAdding] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [confirmDel, setConfirmDel] = useState(false);
   const toggle = (id: string) => setSel(v => { const n = new Set(v); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const load = async (p = 0, replace = true, term = q) => { setBusy(true); setErr(""); try { const r = await api.contacts(p, 100, term); setRows(v => (replace ? r.data : [...v, ...r.data])); setTotal(r.total); setPage(p); } catch (e: any) { setErr(e.message); } setBusy(false); };
-  useEffect(() => { const t = setTimeout(() => load(0, true, q), q ? 300 : 0); return () => clearTimeout(t); }, [q]);
+  const load = async (p = 0, replace = true, term = q, order = sort) => { setBusy(true); setErr(""); try { const r = await api.contacts(p, 100, term, order); setRows(v => (replace ? r.data : [...v, ...r.data])); setTotal(r.total); setPage(p); } catch (e: any) { setErr(e.message); } setBusy(false); };
+  useEffect(() => { const t = setTimeout(() => load(0, true, q, sort), q ? 300 : 0); return () => clearTimeout(t); }, [q, sort]);
   const shown = useMemo(() => rows.filter(c => filter === "all" || consentKey(c) === filter), [rows, filter]);
   return <>
     <div className="head"><div><h1>Contacts</h1><p className="sub">{fmt(total)} contacts · only opted-in contacts can receive campaigns</p></div>
@@ -23,13 +23,14 @@ export default function Contacts({ query = "" }: { query?: string }) {
     {sel.size > 0 && <div className="confirmbar" style={{ position: "static" }}><b>{sel.size} selected</b><div className="row"><button className="btn sec" onClick={() => setSel(new Set())}>Clear</button><button className="btn bad" onClick={() => setConfirmDel(true)}><Trash2 size={16} />Delete</button></div></div>}
     <div className="row">
       <div style={{ position: "relative", flex: 1, minWidth: 220 }}><Search size={16} style={{ position: "absolute", left: 12, top: 13, color: "var(--muted)" }} /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search name, phone or gym ID" value={q} onChange={e => setQ(e.target.value)} aria-label="Search by name, phone or gym ID" /></div>
+      <select className="input" style={{ width: 170 }} value={sort} onChange={e => setSort(e.target.value as "recent" | "gym")} aria-label="Sort contacts"><option value="gym">Sort: Gym ID</option><option value="recent">Sort: Newest added</option></select>
       <select className="input" style={{ width: 190 }} value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter by consent"><option value="all">All consent</option><option value="eligible">Eligible</option><option value="optedout">Opted out</option><option value="noconsent">No consent</option></select>
     </div>
     <Err msg={err} />
-    <div className="card tablewrap"><table><thead><tr><th style={{ width: 44 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every(c => sel.has(c.id))} onChange={e => setSel(e.target.checked ? new Set(shown.map(c => c.id)) : new Set())} /></th><th>Gym ID</th><th>Name</th><th>Phone</th><th>Package</th><th>Language</th><th>Consent</th><th>Added consent</th></tr></thead><tbody>
-      {shown.map(c => <tr key={c.id}><td><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.display_name || c.phone_e164}`} /></td><td className="phone">{c.gym_member_id || "—"}</td><td><b>{c.display_name || "—"}</b></td><td className="phone">{c.phone_e164}</td><td>{c.plan_name ? <><b>{c.plan_name}</b><div className="cell-sub">{pkgLine(c)}</div></> : <span className="cell-sub">—</span>}</td><td>{c.language === "kn" ? "Kannada" : "English"}</td>
+    <div className="card tablewrap"><table><thead><tr><th style={{ width: 44 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every(c => sel.has(c.id))} onChange={e => setSel(e.target.checked ? new Set(shown.map(c => c.id)) : new Set())} /></th><th>Sr</th><th>Gym ID</th><th>Name</th><th>Phone</th><th>Package</th><th>Language</th><th>Consent</th><th>Added consent</th></tr></thead><tbody>
+      {shown.map((c, i) => <tr key={c.id}><td><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.display_name || c.phone_e164}`} /></td><td className="cell-sub">{i + 1}</td><td className="phone">{c.gym_member_id || "—"}</td><td><b>{c.display_name || "—"}</b></td><td className="phone">{c.phone_e164}</td><td>{c.plan_name ? <><b>{c.plan_name}</b><div className="cell-sub">{pkgLine(c)}</div></> : <span className="cell-sub">—</span>}</td><td>{c.language === "kn" ? "Kannada" : "English"}</td>
         <td><Chip s={consentKey(c)} /><div className="cell-sub">{c.consent_source ?? "No source recorded"}</div></td><td>{when(c.consent_at)}</td></tr>)}
-      {!shown.length && !busy && <tr><td colSpan={9} className="cell-sub" style={{ textAlign: "center", padding: 32 }}>No contacts match. Import a CSV or Excel file to begin.</td></tr>}
+      {!shown.length && !busy && <tr><td colSpan={10} className="cell-sub" style={{ textAlign: "center", padding: 32 }}>No contacts match. Import a CSV or Excel file to begin.</td></tr>}
     </tbody></table></div>
     {rows.length < total && <button className="btn sec" style={{ alignSelf: "center" }} disabled={busy} onClick={() => load(page + 1, false, q)}>Load more ({fmt(total - rows.length)} left)</button>}
     {adding && <AddModal onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(0); }} />}

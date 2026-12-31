@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gymFields } from "./gym.js";
+import { gymFields, sortByGymId } from "./gym.js";
 
 test("reads the gym sheet's own column names", () => {
   const o = gymFields({ "Member Id": " 790 ", "Plan Name": "Silver PT 3 months ", "Plan Amount": "11,999", Paid: "10000", "Pending Amount": "0", "Purchase Date": "2023-01-09" });
@@ -27,4 +27,12 @@ test("re-import updates only details on contacts that already existed", () => {
     { phone: "919800000003", details: { display_name: "C" } },
   ]);
   for (const u of ups) for (const k of ["whatsapp_opt_in", "consent_source", "consent_at", "language", "owner_id"]) assert.equal(k in u.details, false);
+});
+
+test("gym IDs sort as numbers, blanks last", () => {
+  const rows = [
+    { id: "a", gym_member_id: "10" }, { id: "b", gym_member_id: "2" }, { id: "c", gym_member_id: null },
+    { id: "d", gym_member_id: "1" }, { id: "e", gym_member_id: "100" }, { id: "f", gym_member_id: "A7" },
+  ];
+  assert.deepEqual(sortByGymId(rows).map(r => r.id), ["d", "b", "a", "e", "f", "c"]);
 });

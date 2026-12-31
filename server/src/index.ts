@@ -2,7 +2,7 @@ import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {summarize,type RecipientRow} from "./analytics.js";
 import {parseDate} from "./dates.js";
 import {isAllowedUser,parseAllowed} from "./access.js";
-import {gymFields,existingContactUpdates} from "./gym.js";
+import {gymFields,existingContactUpdates,sortByGymId} from "./gym.js";
 import {dueContacts,inSendWindow,istToday,type ContactDates} from "./automation.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
@@ -303,6 +303,23 @@ app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const term=String(req.query.q??"").replace(/[,()%*\\_"'`:]/g," ").replace(/\s+/g," ").trim().slice(0,60);
  let qb=supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!);
  if(term)qb=qb.or(`display_name.ilike.%${term}%,phone_e164.ilike.%${term}%,gym_member_id.ilike.%${term}%`);
+ if(req.query.sort==="gym"){
+  /* Gym IDs are text, so "10" would sort before "2". Sort the (small) id list as numbers here, then fetch just this page. */
+  const all:{id:string;gym_member_id:string|null}[]=[];
+  for(let from=0;from<20000;from+=1000){
+   let q2=supabase.from("gfk_contacts").select("id,gym_member_id").eq("owner_id",req.ownerId!);
+   if(term)q2=q2.or(`display_name.ilike.%${term}%,phone_e164.ilike.%${term}%,gym_member_id.ilike.%${term}%`);
+   const {data:part,error:e2}=await q2.order("id").range(from,from+999);
+   if(e2)return res.status(500).json({error:e2.message});
+   all.push(...((part??[]) as any));if((part??[]).length<1000)break;
+  }
+  const ids=sortByGymId(all).slice(page*limit,page*limit+limit).map(r=>r.id);
+  if(!ids.length)return res.json({data:[],total:all.length,page,limit});
+  const {data:full,error:e3}=await supabase.from("gfk_contacts").select("*").eq("owner_id",req.ownerId!).in("id",ids);
+  if(e3)return res.status(500).json({error:e3.message});
+  const byId=new Map((full??[]).map((c:any)=>[c.id,c]));
+  return res.json({data:ids.map(i=>byId.get(i)).filter(Boolean),total:all.length,page,limit});
+ }
  const {data,error,count}=await qb.order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
  if(error)return res.status(500).json({error:error.message});res.json({data,total:count,page,limit});
 });
