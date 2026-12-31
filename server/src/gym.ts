@@ -14,12 +14,12 @@ export function gymFields(row: any): Record<string, unknown> {
  return o;
 }
 
-/** Fields that describe the member, never their consent. These are the only ones a re-import may write onto an existing contact. */
-const DETAIL_KEYS = ["gym_member_id", "plan_name", "plan_amount", "paid_amount", "pending_amount", "purchase_date", "birth_date", "membership_expires_on"] as const;
+/** Fields that describe the member (including their display name), never their consent. These are the only ones a re-import may write onto an existing contact. */
+const DETAIL_KEYS = ["display_name", "gym_member_id", "plan_name", "plan_amount", "paid_amount", "pending_amount", "purchase_date", "birth_date", "membership_expires_on"] as const;
 
 /**
  * For import rows whose phone was already in the list (not newly inserted), pick out only the detail fields.
- * Consent, opt-in, language and name are never included, so a re-import cannot change who may be messaged.
+ * Consent, opt-in and language are never included, so a re-import cannot change who may be messaged.
  */
 export function existingContactUpdates(valid: Array<Record<string, any>>, insertedPhones: Set<string>): Array<{ phone: string; details: Record<string, unknown> }> {
   const out: Array<{ phone: string; details: Record<string, unknown> }> = [];

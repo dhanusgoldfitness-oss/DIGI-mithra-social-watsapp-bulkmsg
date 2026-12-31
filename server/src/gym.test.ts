@@ -22,6 +22,9 @@ test("re-import updates only details on contacts that already existed", () => {
     { owner_id: "o", phone_e164: "919800000003", display_name: "C", whatsapp_opt_in: true, consent_source: "x", consent_at: "t" },
   ];
   const ups = existingContactUpdates(valid, new Set(["919800000002"]));
-  assert.deepEqual(ups, [{ phone: "919800000001", details: { gym_member_id: "7", plan_name: "Gold", plan_amount: 100, membership_expires_on: "2027-01-01" } }]);
-  for (const u of ups) for (const k of ["whatsapp_opt_in", "consent_source", "consent_at", "language", "display_name", "owner_id"]) assert.equal(k in u.details, false);
+  assert.deepEqual(ups, [
+    { phone: "919800000001", details: { display_name: "A", gym_member_id: "7", plan_name: "Gold", plan_amount: 100, membership_expires_on: "2027-01-01" } },
+    { phone: "919800000003", details: { display_name: "C" } },
+  ]);
+  for (const u of ups) for (const k of ["whatsapp_opt_in", "consent_source", "consent_at", "language", "owner_id"]) assert.equal(k in u.details, false);
 });
