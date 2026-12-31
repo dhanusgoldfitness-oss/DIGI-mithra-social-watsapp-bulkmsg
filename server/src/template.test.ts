@@ -6,9 +6,13 @@ test("name param with fallback", () => {
   const c: any = buildComponents([{ source: "contact_name", fallback: "there" }], { display_name: "  " });
   assert.equal(c[0].parameters[0].text, "there");
 });
-test("empty param without fallback is an error", () => {
+test("a contact with no name and no fallback is greeted as 'there'", () => {
   const c: any = buildComponents([{ source: "contact_name" }], { display_name: "" });
-  assert.match(c.error, /\{\{1\}\}/);
+  assert.equal(c[0].parameters[0].text, "there");
+});
+test("a real name always wins over the fallback", () => {
+  const c: any = buildComponents([{ source: "contact_name", fallback: "friend" }], { display_name: "Ravi" });
+  assert.equal(c[0].parameters[0].text, "Ravi");
 });
 test("header media plus body", () => {
   const c: any = buildComponents([{ source: "static", value: "20%" }], { display_name: "Ravi" }, { url: "https://x.test/a.jpg", type: "image" });

@@ -10,7 +10,7 @@ export function cleanText(v: string): string {
 export function resolveParams(specs: ParamSpec[], contact: ContactLite): string[] | { error: string } {
   const out: string[] = [];
   for (const [i, spec] of specs.entries()) {
-    const raw = spec.source === "static" ? spec.value : (contact.display_name?.trim() || spec.fallback || "");
+    const raw = spec.source === "static" ? spec.value : (contact.display_name?.trim() || spec.fallback || "there");
     const text = cleanText(raw ?? "");
     if (!text) return { error: `Parameter {{${i + 1}}} is empty for this contact` };
     out.push(text);
