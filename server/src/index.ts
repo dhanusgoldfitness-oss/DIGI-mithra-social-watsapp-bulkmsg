@@ -96,13 +96,31 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
  if(ue)return res.status(500).json({error:ue.message});
  const delay=campaign.scheduled_at?Math.max(0,new Date(campaign.scheduled_at).getTime()-Date.now()):0;
- try{await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign-${campaign.id}`,delay});}
+ try{await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign-${campaign.id}`,delay,attempts:3,backoff:{type:"exponential",delay:5000},removeOnComplete:1000,removeOnFail:5000});}
  catch(qe:any){
   await supabase.from("gfk_campaign_recipients").delete().eq("campaign_id",campaign.id).eq("owner_id",req.ownerId!);
   await supabase.from("gfk_campaigns").update({status:"draft",recipient_count:0}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
   return res.status(500).json({error:"Could not queue campaign; it was returned to draft",detail:qe?.message});
  }
  res.json({campaign_id:campaign.id,eligible_recipients:recipients.length,status:campaign.scheduled_at?"scheduled":"queued"});
+});
+app.post("/api/campaigns/:id/pause",auth,async(req:AuthRequest,res)=>{
+ const {data:c}=await supabase.from("gfk_campaigns").select("id,status").eq("id",req.params.id).eq("owner_id",req.ownerId!).single();
+ if(!c)return res.status(404).json({error:"Campaign not found"});
+ if(!["processing","ready","scheduled"].includes(c.status))return res.status(409).json({error:`Cannot pause a ${c.status} campaign`});
+ const {error}=await supabase.from("gfk_campaigns").update({status:"paused",updated_at:new Date().toISOString()}).eq("id",c.id).eq("owner_id",req.ownerId!);
+ if(error)return res.status(500).json({error:error.message});
+ res.json({campaign_id:c.id,status:"paused",note:"Messages already sent cannot be recalled. Sending stops within a few messages."});
+});
+app.post("/api/campaigns/:id/resume",auth,async(req:AuthRequest,res)=>{
+ const {data:c}=await supabase.from("gfk_campaigns").select("id,status").eq("id",req.params.id).eq("owner_id",req.ownerId!).single();
+ if(!c)return res.status(404).json({error:"Campaign not found"});
+ if(c.status!=="paused")return res.status(409).json({error:"Only paused campaigns can be resumed"});
+ const {count}=await supabase.from("gfk_campaign_recipients").select("id",{count:"exact",head:true}).eq("campaign_id",c.id).eq("status","queued");
+ const {error}=await supabase.from("gfk_campaigns").update({status:"ready",updated_at:new Date().toISOString()}).eq("id",c.id).eq("owner_id",req.ownerId!);
+ if(error)return res.status(500).json({error:error.message});
+ await queue.add("dispatch-campaign",{campaignId:c.id,ownerId:req.ownerId},{jobId:`campaign-${c.id}-r${Date.now()}`,attempts:3,backoff:{type:"exponential",delay:5000},removeOnComplete:1000,removeOnFail:5000});
+ res.json({campaign_id:c.id,status:"queued",remaining_recipients:count??0});
 });
 app.get("/webhooks/whatsapp", (req,res)=>{
  const mode=req.query["hub.mode"],token=req.query["hub.verify_token"],challenge=req.query["hub.challenge"];

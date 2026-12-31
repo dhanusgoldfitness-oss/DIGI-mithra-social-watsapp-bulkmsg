@@ -46,3 +46,10 @@ curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" "${CT[@]}" -d "{\"contact_ids
 sleep 3
 step "recipient status after worker runs (expect accepted, dry-run)"
 curl -s "${H[@]}" $BASE/api/campaigns | J "c=[x for x in d if x['id']=='$CID'][0] if isinstance(d,list) else [x for x in d['data'] if x['id']=='$CID'][0]; print(c['status'], [r['status'] for r in c['gfk_campaign_recipients']])"
+
+step "pause a completed campaign (expect HTTP 409)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" -X POST $BASE/api/campaigns/$CID/pause
+step "campaign final status (expect completed)"
+curl -s "${H[@]}" $BASE/api/campaigns | J "c=[x for x in (d if isinstance(d,list) else d['data']) if x['id']=='$CID'][0]; print(c['status'])"
+step "pause an unknown campaign id (expect HTTP 404)"
+curl -s -o /dev/null -w '%{http_code}\n' "${H[@]}" -X POST $BASE/api/campaigns/00000000-0000-0000-0000-000000000001/pause
