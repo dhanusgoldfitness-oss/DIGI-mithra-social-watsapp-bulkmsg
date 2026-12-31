@@ -41,16 +41,18 @@ app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
 app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest,res)=>{
  if(!req.file)return res.status(400).json({error:"Upload an .xlsx or .csv file"});
  let rows:any[]=[];try{const wb=XLSX.read(req.file.buffer,{type:"buffer"});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});}catch{return res.status(400).json({error:"Could not read spreadsheet"});}
- const valid:any[]=[],invalid:any[]=[];
+ const valid:any[]=[],invalid:any[]=[],noConsent:any[]=[];
  for(const [i,row] of rows.entries()){
+  const optInRaw=["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase());
+  if(!optInRaw){noConsent.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
   const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
-  if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields"});continue;}
+  if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields: "+parsed.error.issues.map(x=>x.path.join(".")).join(", ")});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
   valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at});
  }
  let inserted=0,duplicates=0;
  for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
- res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,invalid_rows:invalid.slice(0,100),note:"Rows without verified opt-in were excluded."});
+ res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,no_consent:noConsent.length,invalid_rows:invalid.slice(0,100),no_consent_rows:noConsent.slice(0,100),note:"Rows without verified opt-in were excluded."});
 });
 app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
  const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional()});
@@ -76,7 +78,12 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
  if(ue)return res.status(500).json({error:ue.message});
  const delay=campaign.scheduled_at?Math.max(0,new Date(campaign.scheduled_at).getTime()-Date.now()):0;
- await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`,delay});
+ try{await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign-${campaign.id}`,delay});}
+ catch(qe:any){
+  await supabase.from("gfk_campaign_recipients").delete().eq("campaign_id",campaign.id).eq("owner_id",req.ownerId!);
+  await supabase.from("gfk_campaigns").update({status:"draft",recipient_count:0}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
+  return res.status(500).json({error:"Could not queue campaign; it was returned to draft",detail:qe?.message});
+ }
  res.json({campaign_id:campaign.id,eligible_recipients:recipients.length,status:campaign.scheduled_at?"scheduled":"queued"});
 });
 app.get("/webhooks/whatsapp", (req,res)=>{
@@ -104,7 +111,7 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
    if(["STOP","UNSUBSCRIBE","CANCEL","END","QUIT"].includes(command)){
     const waId=String(message.from??"");
     if(waId){
-     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).eq("phone_e164",waId.startsWith("+")?waId:"+"+waId);
+     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).in("phone_e164",[waId.replace(/^\+/,""),"+"+waId.replace(/^\+/,"")]);
      await supabase.from("gfk_suppression_list").upsert({owner_id:process.env.OWNER_USER_ID!,phone_e164:waId,reason:"inbound_"+command.toLowerCase()},{onConflict:"owner_id,phone_e164"});
     }
    }
