@@ -51,6 +51,8 @@ export function ImportPanel({ onDone, onClose }: { onDone: () => void; onClose?:
       <div className="stats" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
         {([["Rows", res.rows], ["Imported", res.inserted], ["Duplicates", res.duplicates], ["Invalid", res.invalid], ["No consent", res.no_consent]] as const).map(([l, v]) => <div key={l} className="card stat" style={{ padding: 10 }}><small>{l}</small><b style={{ fontSize: 22, lineHeight: "28px" }}>{v}</b></div>)}
       </div>
+      {(res.details_updated ?? 0) > 0 && <p className="hint">Gym ID and package details were added to {fmt(res.details_updated!)} contacts already in your list. Their consent was not changed.</p>}
+      {(res.details_errors ?? 0) > 0 && <p className="hint" style={{ color: "var(--bad, #e5484d)" }}>{fmt(res.details_errors!)} contacts could not be updated. Import the file again to retry.</p>}
       {[...res.no_consent_rows, ...res.invalid_rows].length > 0 && <div className="card tablewrap"><table style={{ minWidth: 0 }}><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>
         {res.no_consent_rows.map(r => <tr key={"n" + r.row}><td>{r.row}</td><td><Chip s="noconsent" /> <span className="cell-sub">{r.reason}</span></td></tr>)}
         {res.invalid_rows.map(r => <tr key={"i" + r.row}><td>{r.row}</td><td><Chip s="failed" /> <span className="cell-sub">{r.reason}</span></td></tr>)}</tbody></table></div>}

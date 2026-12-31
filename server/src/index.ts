@@ -2,7 +2,7 @@ import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {summarize,type RecipientRow} from "./analytics.js";
 import {parseDate} from "./dates.js";
 import {isAllowedUser,parseAllowed} from "./access.js";
-import {gymFields} from "./gym.js";
+import {gymFields,existingContactUpdates} from "./gym.js";
 import {dueContacts,inSendWindow,istToday,type ContactDates} from "./automation.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
@@ -318,9 +318,12 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
   valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at,...(parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])?{birth_date:parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])}:{}),...(parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])?{membership_expires_on:parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])}:{}),...gymFields(row)});
  }
- let inserted=0,duplicates=0;
- for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
- res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,no_consent:noConsent.length,invalid_rows:invalid.slice(0,100),no_consent_rows:noConsent.slice(0,100),note:"Rows without verified opt-in were excluded."});
+ let inserted=0,duplicates=0;const insertedPhones=new Set<string>();
+ for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id,phone_e164");if(error)return res.status(500).json({error:error.message});for(const d of data??[])insertedPhones.add(String((d as any).phone_e164));inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
+ /* Contacts already in the list keep their consent untouched; only member details (gym ID, package, dates) are filled in. */
+ let detailsUpdated=0,detailErrors=0;const ups=existingContactUpdates(valid,insertedPhones);
+ for(let i=0;i<ups.length;i+=25){await Promise.all(ups.slice(i,i+25).map(async u=>{const {data,error}=await supabase.from("gfk_contacts").update({...u.details,updated_at:new Date().toISOString()}).eq("owner_id",req.ownerId!).in("phone_e164",[u.phone,"+"+u.phone]).select("id");if(error)detailErrors++;else if(data?.length)detailsUpdated++;}));}
+ res.json({rows:rows.length,inserted,duplicates,details_updated:detailsUpdated,details_errors:detailErrors,invalid:invalid.length,no_consent:noConsent.length,invalid_rows:invalid.slice(0,100),no_consent_rows:noConsent.slice(0,100),note:"Rows without verified opt-in were excluded."});
 });
 app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
  const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),media_type:z.enum(["image","video","document"]).optional(),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).optional().default([])});

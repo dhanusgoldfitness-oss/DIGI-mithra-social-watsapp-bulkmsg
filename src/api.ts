@@ -23,7 +23,7 @@ export type SystemStatus = { checked_at: string; dry_run: boolean; graph_version
   database: { ok: boolean; ms?: number; error?: string }; redis: { ok: boolean; ms?: number; error?: string }; queue: { ok: boolean; counts?: Record<string, number>; error?: string }; worker: { ok: boolean | null; count?: number }; last_webhook: { event_type: string; received_at: string } | null };
 export type ParamSpec = { source: "contact_name"; fallback?: string } | { source: "static"; value: string };
 export type NewCampaign = { name: string; template_name: string; template_language_code: string; language: "en" | "kn"; category: "MARKETING" | "UTILITY"; template_params: ParamSpec[]; media_url?: string; media_type?: string; scheduled_at?: string };
-export type ImportResult = { rows: number; inserted: number; duplicates: number; invalid: number; no_consent: number; invalid_rows: { row: number; reason: string }[]; no_consent_rows: { row: number; reason: string }[] };
+export type ImportResult = { rows: number; inserted: number; duplicates: number; details_updated?: number; details_errors?: number; invalid: number; no_consent: number; invalid_rows: { row: number; reason: string }[]; no_consent_rows: { row: number; reason: string }[] };
 
 async function token(): Promise<string> {
   const { data } = await supabase!.auth.getSession();
@@ -83,7 +83,7 @@ export const api = {
   me: () => (DEMO ? Promise.resolve({ owner_id: "demo", role: "owner" }) : call<{ owner_id: string }>("/api/me")),
   contacts: (page = 0, limit = 100, q = "") => (DEMO ? Promise.resolve((() => { const t = q.trim().toLowerCase(); const d = t ? demoContacts.filter(c => (c.display_name + c.phone_e164 + (c.gym_member_id ?? "")).toLowerCase().includes(t)) : demoContacts; return { data: d, total: d.length, page, limit }; })()) : call<{ data: Contact[]; total: number; page: number; limit: number }>(`/api/contacts?page=${page}&limit=${limit}${q.trim() ? "&q=" + encodeURIComponent(q.trim()) : ""}`)),
   importContacts: (file: File) => {
-    if (DEMO) return Promise.resolve<ImportResult>({ rows: 5, inserted: 2, duplicates: 1, invalid: 1, no_consent: 1, invalid_rows: [{ row: 5, reason: "Invalid fields: phone" }], no_consent_rows: [{ row: 4, reason: "No verified WhatsApp opt-in" }] });
+    if (DEMO) return Promise.resolve<ImportResult>({ rows: 5, inserted: 2, duplicates: 1, details_updated: 1, invalid: 1, no_consent: 1, invalid_rows: [{ row: 5, reason: "Invalid fields: phone" }], no_consent_rows: [{ row: 4, reason: "No verified WhatsApp opt-in" }] });
     const fd = new FormData(); fd.append("file", file);
     return call<ImportResult>("/api/contacts/import", { method: "POST", body: fd });
   },

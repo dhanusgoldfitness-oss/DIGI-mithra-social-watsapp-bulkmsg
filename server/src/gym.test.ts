@@ -13,3 +13,15 @@ test("leaves out blanks and bad numbers, so old files still import", () => {
   assert.deepEqual(gymFields({ name: "A", phone: "1" }), {});
   assert.deepEqual(gymFields({ "Plan Amount": "abc", Paid: "-5", "Pending Amount": "99999999999" }), {});
 });
+
+import { existingContactUpdates } from "./gym.js";
+test("re-import updates only details on contacts that already existed", () => {
+  const valid = [
+    { owner_id: "o", phone_e164: "919800000001", display_name: "A", language: "kn", whatsapp_opt_in: true, consent_source: "x", consent_at: "t", gym_member_id: "7", plan_name: "Gold", plan_amount: 100, membership_expires_on: "2027-01-01" },
+    { owner_id: "o", phone_e164: "919800000002", display_name: "B", whatsapp_opt_in: true, consent_source: "x", consent_at: "t", gym_member_id: "8" },
+    { owner_id: "o", phone_e164: "919800000003", display_name: "C", whatsapp_opt_in: true, consent_source: "x", consent_at: "t" },
+  ];
+  const ups = existingContactUpdates(valid, new Set(["919800000002"]));
+  assert.deepEqual(ups, [{ phone: "919800000001", details: { gym_member_id: "7", plan_name: "Gold", plan_amount: 100, membership_expires_on: "2027-01-01" } }]);
+  for (const u of ups) for (const k of ["whatsapp_opt_in", "consent_source", "consent_at", "language", "display_name", "owner_id"]) assert.equal(k in u.details, false);
+});
