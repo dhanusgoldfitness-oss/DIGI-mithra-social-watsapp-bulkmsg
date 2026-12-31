@@ -7,6 +7,7 @@ const MAP: Record<string, [string, string, ReactNode]> = {
   cancelled: ["bad", "Cancelled", <X size={14} />], failed: ["bad", "Failed", <X size={14} />],
   queued: ["info", "Queued", <Clock size={14} />], sending: ["info", "Sending", <Clock size={14} />], accepted: ["info", "Sent to WhatsApp", <Check size={14} />],
   sent: ["info", "Sent", <Check size={14} />], delivered: ["ok", "Delivered", <CheckCheck size={14} />], read: ["ok", "Read", <CheckCheck size={14} />], suppressed: ["warn", "Suppressed", <X size={14} />],
+  new: ["info", "New", <Clock size={14} />],
   eligible: ["ok", "Eligible", <Check size={14} />], optedout: ["bad", "Opted out", <X size={14} />], noconsent: ["bad", "No consent", <X size={14} />],
 };
 export function Chip({ s }: { s: string }) {

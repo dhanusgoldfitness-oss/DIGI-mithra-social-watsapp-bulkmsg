@@ -11,7 +11,7 @@ import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
-import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
+import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, InboxPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
@@ -43,7 +43,7 @@ const groups: NavGroup[] = [
   ]},
   { label: "Messaging", items: [
     { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies.", phase: 2 },
-    { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests.", phase: 2 },
+    { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests.", ready: true },
     { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages.", ready: true }
   ]},
   { label: "Automation", items: [
@@ -130,6 +130,7 @@ function Home({email}:{email:string}) {
         {tab==="import"&&<ImportPage onDone={()=>{}}/>}
         {tab==="consent"&&<ConsentPage/>}
         {tab==="templates"&&<TemplatesPage/>}
+        {tab==="inbox"&&<InboxPage/>}
         {tab==="delivery"&&<DeliveryPage/>}
         {tab==="scheduled"&&<ScheduledPage go={t=>setTab(t)}/>}
         {tab==="connection"&&<ConnectionPage/>}

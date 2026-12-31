@@ -1,3 +1,4 @@
+import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
 import {isKnownStatus,overwritable,statusError} from "./status.js";
@@ -92,6 +93,23 @@ app.get("/api/system",auth,async(req:AuthRequest,res)=>{
  try{const ws=await queue.getWorkers();out.worker={ok:ws.length>0,count:ws.length};}catch(e:any){out.worker={ok:null,error:"Could not read workers"};}
  try{const {data}=await supabase.from("gfk_webhook_events").select("event_type,received_at").order("received_at",{ascending:false}).limit(1);out.last_webhook=data?.[0]??null;}catch{out.last_webhook=null;}
  res.json(out);
+});
+app.get("/api/inbound",auth,async(req:AuthRequest,res)=>{
+ const limit=Math.min(200,Math.max(1,Number(req.query.limit??100))),page=Math.max(0,Number(req.query.page??0));
+ let q=supabase.from("gfk_inbound_messages").select("id,from_phone,profile_name,msg_type,body,is_opt_out,reviewed,received_at,gfk_contacts(display_name)",{count:"exact"}).eq("owner_id",req.ownerId!).order("received_at",{ascending:false}).range(page*limit,page*limit+limit-1);
+ if(req.query.filter==="optout")q=q.eq("is_opt_out",true);
+ if(req.query.filter==="unreviewed")q=q.eq("reviewed",false);
+ const {data,error,count}=await q;
+ if(error)return res.status(500).json({error:error.message});
+ const {count:unreviewed}=await supabase.from("gfk_inbound_messages").select("id",{count:"exact",head:true}).eq("owner_id",req.ownerId!).eq("reviewed",false);
+ res.json({data,total:count,unreviewed:unreviewed??0,page,limit});
+});
+app.post("/api/inbound/review",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({ids:z.array(z.string().uuid()).min(1).max(500),reviewed:z.boolean().default(true)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Choose 1 to 500 messages"});
+ const {data,error}=await supabase.from("gfk_inbound_messages").update({reviewed:p.data.reviewed}).eq("owner_id",req.ownerId!).in("id",p.data.ids).select("id");
+ if(error)return res.status(500).json({error:error.message});
+ res.json({updated:(data??[]).length});
 });
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
@@ -199,6 +217,8 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
  for(const change of changes){
   const value=change.value??{};
   for(const status of value.statuses??[]){
+   const {data:mine}=await supabase.from("gfk_campaign_recipients").select("id").eq("provider_message_id",status.id).limit(1);
+   if(!mine?.length)continue; // a message sent by another system on the same number
    await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:String(status.timestamp??""),payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});
    if(isKnownStatus(status.status)){
     const err=statusError(status);
@@ -206,13 +226,19 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
    }
   }
   for(const message of value.messages??[]){
-   const command=String(message.text?.body??"").trim().toUpperCase();
-   if(["STOP","UNSUBSCRIBE","CANCEL","END","QUIT"].includes(command)){
-    const waId=String(message.from??"");
-    if(waId){
-     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).in("phone_e164",[waId.replace(/^\+/,""),"+"+waId.replace(/^\+/,"")]);
-     await supabase.from("gfk_suppression_list").upsert({owner_id:process.env.OWNER_USER_ID!,phone_e164:waId,reason:"inbound_"+command.toLowerCase()},{onConflict:"owner_id,phone_e164"});
-    }
+   const text=bodyOf(message);
+   const waId=String(message.from??"").replace(/^\+/,"");
+   if(!waId)continue;
+   const optOut=isOptOut(text);
+   const {data:known}=await supabase.from("gfk_contacts").select("id").eq("owner_id",process.env.OWNER_USER_ID!).in("phone_e164",[waId,"+"+waId]).limit(1);
+   if(optOut){
+    await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).in("phone_e164",[waId,"+"+waId]);
+    await supabase.from("gfk_suppression_list").upsert({owner_id:process.env.OWNER_USER_ID!,phone_e164:waId,reason:"inbound_"+text.trim().toLowerCase().replace(/\s+/g,"_")},{onConflict:"owner_id,phone_e164"});
+   }
+   // Keep replies only from people in this app's contact list, plus any opt-out request. Other chats on the shared number are not copied.
+   if(known?.length||optOut){
+    const profile=(value.contacts??[]).find((c:any)=>String(c.wa_id)===waId)?.profile?.name??"";
+    await supabase.from("gfk_inbound_messages").upsert({owner_id:process.env.OWNER_USER_ID!,wa_message_id:String(message.id),from_phone:waId,contact_id:known?.[0]?.id??null,profile_name:profile,msg_type:String(message.type??"text"),body:text.slice(0,2000),is_opt_out:optOut,received_at:receivedAt(message)},{onConflict:"owner_id,wa_message_id",ignoreDuplicates:true});
    }
   }
  }

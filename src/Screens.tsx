@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw, Search, XCircle, CircleHelp } from "lucide-react";
-import { api, DEMO, type Campaign, type Contact, type Delivery, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
+import { api, DEMO, type Campaign, type Contact, type Delivery, type Inbound, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
 import { ImportPanel, consentKey } from "./Contacts";
 import { Chip, Err, Stat, fmt, when } from "./ui";
 
@@ -65,6 +65,30 @@ export function DeliveryPage() {
       {rows.map(d => <tr key={d.id}><td><b>{d.gfk_contacts?.display_name || "—"}</b><div className="cell-sub phone">{d.gfk_contacts?.phone_e164}</div></td><td>{d.gfk_campaigns?.name}</td><td><Chip s={d.status} /></td><td>{when2(d.updated_at)}</td>
         <td>{d.status === "failed" ? <span className="cell-sub">{d.error_code ? `Error ${d.error_code}: ` : ""}{d.error_message ?? "No reason recorded"}</span> : <span className="cell-sub phone">{d.provider_message_id ?? "—"}</span>}</td></tr>)}
       {!rows.length && !busy && <tr><td colSpan={5} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No messages yet.</td></tr>}</tbody></table></div></>;
+}
+
+/* ---------- Incoming messages ---------- */
+export function InboxPage() {
+  const [rows, setRows] = useState<Inbound[]>([]); const [total, setTotal] = useState(0); const [unreviewed, setUnreviewed] = useState(0);
+  const [filter, setFilter] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const load = () => { setBusy(true); setErr(""); api.inbound(filter).then(r => { setRows(r.data); setTotal(r.total); setUnreviewed(r.unreviewed); }).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, [filter]);
+  useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t); }, [filter]);
+  const mark = (ids: string[], reviewed: boolean) => api.reviewInbound(ids, reviewed).then(load).catch(e => setErr(e.message));
+  const open = rows.filter(r => !r.reviewed).map(r => r.id);
+  return <><Head eyebrow="MESSAGING" title="Incoming messages" sub={`${fmt(unreviewed)} to review · replies from your contacts, refreshed every 15 seconds`}
+    right={<div className="row"><select className="input" style={{ width: 170 }} value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter messages"><option value="">All messages</option><option value="unreviewed">To review</option><option value="optout">Opt-out requests</option></select>
+      <button className="btn sec" disabled={!open.length} onClick={() => mark(open, true)}>Mark all reviewed</button><button className="iconbtn" onClick={load} aria-label="Refresh"><RefreshCw size={18} /></button></div>} />
+    <Err msg={err} />
+    <div className="card tablewrap"><table><thead><tr><th>From</th><th>Message</th><th>Received</th><th>Status</th><th></th></tr></thead><tbody>
+      {rows.map(m => <tr key={m.id} style={m.reviewed ? { opacity: 0.7 } : undefined}>
+        <td><b>{m.gfk_contacts?.display_name || m.profile_name || "—"}</b><div className="cell-sub phone">+{m.from_phone}</div></td>
+        <td style={{ maxWidth: 420 }}>{m.body || <span className="cell-sub">({m.msg_type})</span>}{m.msg_type !== "text" && m.body && <div className="cell-sub">{m.msg_type}</div>}</td>
+        <td>{when2(m.received_at)}</td>
+        <td>{m.is_opt_out ? <Chip s="optedout" /> : m.reviewed ? <span className="cell-sub">Reviewed</span> : <Chip s="new" />}</td>
+        <td><button className="btn sec" onClick={() => mark([m.id], !m.reviewed)}>{m.reviewed ? "Undo" : "Mark reviewed"}</button></td></tr>)}
+      {!rows.length && !busy && <tr><td colSpan={5} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No replies yet. Messages from your contacts appear here, and STOP requests are applied automatically.</td></tr>}</tbody></table></div>
+    <p className="cell-sub" style={{ marginTop: 12 }}>{fmt(total)} messages in total. Only replies from people in your contact list, and opt-out requests, are kept. Chats from your other WhatsApp automation are not copied here.</p></>;
 }
 
 /* ---------- Scheduled campaigns ---------- */
