@@ -5,30 +5,33 @@ import { Chip, Err, fmt, when } from "./ui";
 
 export const consentKey = (c: Contact) => (c.opted_out_at ? "optedout" : c.whatsapp_opt_in ? "eligible" : "noconsent");
 
+const rupee = (n: number | null | undefined) => (n == null ? "" : "₹" + n.toLocaleString("en-IN"));
+export const pkgLine = (c: Contact) => [c.membership_expires_on ? "Expires " + when(c.membership_expires_on + "T00:00:00") : "", c.plan_amount != null ? rupee(c.plan_amount) : "", c.pending_amount ? "Pending " + rupee(c.pending_amount) : ""].filter(Boolean).join(" · ");
+
 export default function Contacts({ query = "" }: { query?: string }) {
   const [rows, setRows] = useState<Contact[]>([]); const [total, setTotal] = useState(0); const [page, setPage] = useState(0);
   const [q, setQ] = useState(query); useEffect(() => setQ(query), [query]); const [filter, setFilter] = useState("all"); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
   const [importing, setImporting] = useState(false); const [adding, setAdding] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set()); const [confirmDel, setConfirmDel] = useState(false);
   const toggle = (id: string) => setSel(v => { const n = new Set(v); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const load = async (p = 0, replace = true) => { setBusy(true); setErr(""); try { const r = await api.contacts(p, 100); setRows(v => (replace ? r.data : [...v, ...r.data])); setTotal(r.total); setPage(p); } catch (e: any) { setErr(e.message); } setBusy(false); };
-  useEffect(() => { load(0); }, []);
-  const shown = useMemo(() => rows.filter(c => (filter === "all" || consentKey(c) === filter) && (c.display_name + c.phone_e164).toLowerCase().includes(q.toLowerCase())), [rows, q, filter]);
+  const load = async (p = 0, replace = true, term = q) => { setBusy(true); setErr(""); try { const r = await api.contacts(p, 100, term); setRows(v => (replace ? r.data : [...v, ...r.data])); setTotal(r.total); setPage(p); } catch (e: any) { setErr(e.message); } setBusy(false); };
+  useEffect(() => { const t = setTimeout(() => load(0, true, q), q ? 300 : 0); return () => clearTimeout(t); }, [q]);
+  const shown = useMemo(() => rows.filter(c => filter === "all" || consentKey(c) === filter), [rows, filter]);
   return <>
     <div className="head"><div><h1>Contacts</h1><p className="sub">{fmt(total)} contacts · only opted-in contacts can receive campaigns</p></div>
       <div className="row"><button className="btn sec" onClick={() => setAdding(true)}><UserPlus size={18} />Add contact</button><button className="btn" onClick={() => setImporting(true)}><Upload size={18} />Import contacts</button></div></div>
     {sel.size > 0 && <div className="confirmbar" style={{ position: "static" }}><b>{sel.size} selected</b><div className="row"><button className="btn sec" onClick={() => setSel(new Set())}>Clear</button><button className="btn bad" onClick={() => setConfirmDel(true)}><Trash2 size={16} />Delete</button></div></div>}
     <div className="row">
-      <div style={{ position: "relative", flex: 1, minWidth: 220 }}><Search size={16} style={{ position: "absolute", left: 12, top: 13, color: "var(--muted)" }} /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search name or phone" value={q} onChange={e => setQ(e.target.value)} aria-label="Search contacts" /></div>
+      <div style={{ position: "relative", flex: 1, minWidth: 220 }}><Search size={16} style={{ position: "absolute", left: 12, top: 13, color: "var(--muted)" }} /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search name, phone or gym ID" value={q} onChange={e => setQ(e.target.value)} aria-label="Search by name, phone or gym ID" /></div>
       <select className="input" style={{ width: 190 }} value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter by consent"><option value="all">All consent</option><option value="eligible">Eligible</option><option value="optedout">Opted out</option><option value="noconsent">No consent</option></select>
     </div>
     <Err msg={err} />
-    <div className="card tablewrap"><table><thead><tr><th style={{ width: 44 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every(c => sel.has(c.id))} onChange={e => setSel(e.target.checked ? new Set(shown.map(c => c.id)) : new Set())} /></th><th>Name</th><th>Phone</th><th>Language</th><th>Consent</th><th>Added consent</th></tr></thead><tbody>
-      {shown.map(c => <tr key={c.id}><td><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.display_name || c.phone_e164}`} /></td><td><b>{c.display_name || "—"}</b></td><td className="phone">{c.phone_e164}</td><td>{c.language === "kn" ? "Kannada" : "English"}</td>
+    <div className="card tablewrap"><table><thead><tr><th style={{ width: 44 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every(c => sel.has(c.id))} onChange={e => setSel(e.target.checked ? new Set(shown.map(c => c.id)) : new Set())} /></th><th>Gym ID</th><th>Name</th><th>Phone</th><th>Package</th><th>Language</th><th>Consent</th><th>Added consent</th></tr></thead><tbody>
+      {shown.map(c => <tr key={c.id}><td><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.display_name || c.phone_e164}`} /></td><td className="phone">{c.gym_member_id || "—"}</td><td><b>{c.display_name || "—"}</b></td><td className="phone">{c.phone_e164}</td><td>{c.plan_name ? <><b>{c.plan_name}</b><div className="cell-sub">{pkgLine(c)}</div></> : <span className="cell-sub">—</span>}</td><td>{c.language === "kn" ? "Kannada" : "English"}</td>
         <td><Chip s={consentKey(c)} /><div className="cell-sub">{c.consent_source ?? "No source recorded"}</div></td><td>{when(c.consent_at)}</td></tr>)}
-      {!shown.length && !busy && <tr><td colSpan={6} className="cell-sub" style={{ textAlign: "center", padding: 32 }}>No contacts match. Import a CSV or Excel file to begin.</td></tr>}
+      {!shown.length && !busy && <tr><td colSpan={9} className="cell-sub" style={{ textAlign: "center", padding: 32 }}>No contacts match. Import a CSV or Excel file to begin.</td></tr>}
     </tbody></table></div>
-    {rows.length < total && <button className="btn sec" style={{ alignSelf: "center" }} disabled={busy} onClick={() => load(page + 1, false)}>Load more ({fmt(total - rows.length)} left)</button>}
+    {rows.length < total && <button className="btn sec" style={{ alignSelf: "center" }} disabled={busy} onClick={() => load(page + 1, false, q)}>Load more ({fmt(total - rows.length)} left)</button>}
     {adding && <AddModal onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(0); }} />}
     {confirmDel && <DeleteModal count={sel.size} onClose={() => setConfirmDel(false)} onDone={() => { setConfirmDel(false); setSel(new Set()); load(0); }} ids={[...sel]} />}
     {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => load(0)} />}
@@ -40,7 +43,7 @@ export function ImportPanel({ onDone, onClose }: { onDone: () => void; onClose?:
   const run = async () => { if (!file) return; setBusy(true); setErr(""); try { setRes(await api.importContacts(file)); onDone(); } catch (e: any) { setErr(e.message); } setBusy(false); };
   return !res ? <>
       <div className="drop"><input type="file" accept=".csv,.xlsx" onChange={e => setFile(e.target.files?.[0] ?? null)} aria-label="Choose a CSV or Excel file" />
-        <p className="hint">CSV or XLSX, up to 8 MB. Columns: <b>name, phone, language, opt_in, consent_source, consent_at</b></p></div>
+        <p className="hint">CSV or XLSX, up to 8 MB. Columns: <b>name, phone, language, opt_in, consent_source, consent_at</b>. Optional: <b>member_id, plan_name, plan_amount, paid_amount, pending_amount, purchase_date, membership_expires, birth_date</b></p></div>
       <p className="hint">Contacts without a recorded opt-in and source are left out. A phone number alone is not consent. Phone numbers are cleaned automatically; 10-digit Indian numbers get +91.</p>
       <Err msg={err} />
       <button className="btn" disabled={!file || busy} onClick={run}>{busy ? "Importing…" : "Import file"}</button>
@@ -64,13 +67,15 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 function AddModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [language, setLanguage] = useState<"en" | "kn">("en");
-  const [source, setSource] = useState(""); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  const run = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(""); try { await api.addContact({ name, phone, language, consent_source: source }); onDone(); } catch (x: any) { setErr(x.message); } setBusy(false); };
+  const [gymId, setGymId] = useState(""); const [plan, setPlan] = useState(""); const [source, setSource] = useState(""); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const run = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); setErr(""); try { await api.addContact({ name, phone, language, consent_source: source, ...(gymId.trim() ? { gym_member_id: gymId.trim() } : {}), ...(plan.trim() ? { plan_name: plan.trim() } : {}) }); onDone(); } catch (x: any) { setErr(x.message); } setBusy(false); };
   return <div className="modalback" onClick={onClose}><form className="card modal" onClick={e => e.stopPropagation()} onSubmit={run} role="dialog" aria-label="Add contact">
     <div className="row" style={{ justifyContent: "space-between" }}><h2>Add contact</h2><button type="button" className="iconbtn" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
     <label className="field"><span>Name</span><input className="input" value={name} onChange={e => setName(e.target.value)} autoFocus /></label>
     <div className="grid2"><label className="field"><span>WhatsApp number</span><input className="input phone" value={phone} onChange={e => setPhone(e.target.value)} placeholder="98765 43210" required /><span className="hint">10-digit Indian numbers get +91 automatically.</span></label>
       <label className="field"><span>Message language</span><select className="input" value={language} onChange={e => setLanguage(e.target.value as "en" | "kn")}><option value="en">English</option><option value="kn">Kannada</option></select></label></div>
+    <div className="grid2"><label className="field"><span>Gym ID (optional)</span><input className="input phone" value={gymId} onChange={e => setGymId(e.target.value)} placeholder="e.g. 790" maxLength={40} /></label>
+      <label className="field"><span>Package (optional)</span><input className="input" value={plan} onChange={e => setPlan(e.target.value)} placeholder="e.g. 3 months" maxLength={120} /></label></div>
     <label className="field"><span>How did they give consent?</span><input className="input" value={source} onChange={e => setSource(e.target.value)} placeholder="e.g. Gym admission form, 31 Dec 2026" minLength={3} required /></label>
     <label className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ marginTop: 4, width: 18, height: 18 }} /><span>This person agreed to receive WhatsApp messages from Gold Fitness Kengeri.</span></label>
     <Err msg={err} />

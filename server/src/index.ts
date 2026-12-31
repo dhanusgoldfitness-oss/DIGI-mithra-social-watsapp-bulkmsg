@@ -2,6 +2,7 @@ import {bodyOf,isOptOut,receivedAt} from "./inbound.js";
 import {summarize,type RecipientRow} from "./analytics.js";
 import {parseDate} from "./dates.js";
 import {isAllowedUser,parseAllowed} from "./access.js";
+import {gymFields} from "./gym.js";
 import {dueContacts,inSendWindow,istToday,type ContactDates} from "./automation.js";
 import {normalizePhone} from "./phone.js";
 import {parseTemplates,unsupportedReason} from "./metaTemplates.js";
@@ -55,7 +56,7 @@ app.get("/api/templates",auth,async(_req:AuthRequest,res)=>{
   res.json(parseTemplates(all).map(t=>({...t,unsupported:unsupportedReason(t)})));
  }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
 });
-const addContactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(5).max(30),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.literal(true,{error:"Opt-in must be confirmed"}),consent_source:z.string().trim().min(3).max(200)});
+const addContactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(5).max(30),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.literal(true,{error:"Opt-in must be confirmed"}),consent_source:z.string().trim().min(3).max(200),gym_member_id:z.string().trim().max(40).optional(),plan_name:z.string().trim().max(120).optional()});
 app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const p=addContactSchema.safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Name a consent source and confirm opt-in",details:p.error.flatten()});
@@ -63,7 +64,7 @@ app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
  if(!ph)return res.status(400).json({error:"That doesn't look like a valid phone number"});
  const {data:sup}=await supabase.from("gfk_suppression_list").select("id").eq("owner_id",req.ownerId!).in("phone_e164",[ph,"+"+ph]).limit(1);
  if(sup?.length)return res.status(409).json({error:"This number opted out (STOP) and can't be added again"});
- const {data,error}=await supabase.from("gfk_contacts").insert({owner_id:req.ownerId,display_name:p.data.name,phone_e164:ph,language:p.data.language,whatsapp_opt_in:true,consent_source:p.data.consent_source,consent_at:new Date().toISOString()}).select("*").single();
+ const {data,error}=await supabase.from("gfk_contacts").insert({owner_id:req.ownerId,display_name:p.data.name,phone_e164:ph,language:p.data.language,whatsapp_opt_in:true,consent_source:p.data.consent_source,consent_at:new Date().toISOString(),...(p.data.gym_member_id?{gym_member_id:p.data.gym_member_id}:{}),...(p.data.plan_name?{plan_name:p.data.plan_name}:{})}).select("*").single();
  if(error)return res.status(error.code==="23505"?409:500).json({error:error.code==="23505"?"This number is already in your contacts":error.message});
  res.status(201).json(data);
 });
@@ -299,7 +300,10 @@ if(process.env.AUTOMATION_ENABLED==="true"){
 }else console.log("Automation engine OFF (set AUTOMATION_ENABLED=true to run rules)");
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
- const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
+ const term=String(req.query.q??"").replace(/[,()%*\\_"'`:]/g," ").replace(/\s+/g," ").trim().slice(0,60);
+ let qb=supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!);
+ if(term)qb=qb.or(`display_name.ilike.%${term}%,phone_e164.ilike.%${term}%,gym_member_id.ilike.%${term}%`);
+ const {data,error,count}=await qb.order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
  if(error)return res.status(500).json({error:error.message});res.json({data,total:count,page,limit});
 });
 app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest,res)=>{
@@ -312,7 +316,7 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
   const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:normalizePhone(row.phone??row.Phone??row.mobile??row.Mobile)??"",language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:String(row.consent_at??row["Consent Date"]??"")});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields: "+parsed.error.issues.map(x=>x.path.join(".")).join(", ")});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
-  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at,...(parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])?{birth_date:parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])}:{}),...(parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])?{membership_expires_on:parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])}:{})});
+  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at,...(parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])?{birth_date:parseDate(row.birth_date??row.dob??row.DOB??row["Birth Date"])}:{}),...(parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])?{membership_expires_on:parseDate(row.membership_expires??row.expiry??row["Membership Expiry"])}:{}),...gymFields(row)});
  }
  let inserted=0,duplicates=0;
  for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}

@@ -4,7 +4,7 @@ export const DEMO = import.meta.env.VITE_DEMO === "true";
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8080";
 export const supabase = DEMO ? null : createClient(import.meta.env.VITE_SUPABASE_URL ?? "", import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? "");
 
-export type Contact = { id: string; display_name: string; phone_e164: string; language: "en" | "kn"; whatsapp_opt_in: boolean; consent_source: string | null; consent_at: string | null; opted_out_at: string | null };
+export type Contact = { id: string; display_name: string; phone_e164: string; language: "en" | "kn"; whatsapp_opt_in: boolean; consent_source: string | null; consent_at: string | null; opted_out_at: string | null; gym_member_id?: string | null; plan_name?: string | null; plan_amount?: number | null; paid_amount?: number | null; pending_amount?: number | null; purchase_date?: string | null; membership_expires_on?: string | null };
 export type Recipient = { id: string; status: string };
 export type Campaign = { id: string; name: string; template_name: string; template_language_code: string | null; language: string; category: string; status: string; recipient_count: number; scheduled_at: string | null; created_at: string; gfk_campaign_recipients: Recipient[] };
 export type TemplateInfo = { name: string; language: string; category: "MARKETING" | "UTILITY" | "AUTHENTICATION"; body: string; body_params: number; header_format: "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT"; header_params: number; footer: string | null; buttons: string[]; unsupported: string | null };
@@ -40,8 +40,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 // ---- demo fixtures ----
 const demoContacts: Contact[] = [
-  { id: "c1", display_name: "Ravi Kumar", phone_e164: "919000000001", language: "en", whatsapp_opt_in: true, consent_source: "Gym admission form", consent_at: "2026-12-01T10:00:00Z", opted_out_at: null },
-  { id: "c2", display_name: "ಅನಿತಾ ಗೌಡ", phone_e164: "919000000002", language: "kn", whatsapp_opt_in: true, consent_source: "WhatsApp enquiry consent", consent_at: "2026-12-02T10:00:00Z", opted_out_at: null },
+  { id: "c1", display_name: "Ravi Kumar", phone_e164: "919000000001", language: "en", whatsapp_opt_in: true, consent_source: "Gym admission form", consent_at: "2026-12-01T10:00:00Z", opted_out_at: null, gym_member_id: "790", plan_name: "3 months", plan_amount: 4500, paid_amount: 4500, pending_amount: 0, purchase_date: "2026-11-27", membership_expires_on: "2027-02-27" },
+  { id: "c2", display_name: "ಅನಿತಾ ಗೌಡ", phone_e164: "919000000002", language: "kn", whatsapp_opt_in: true, consent_source: "WhatsApp enquiry consent", consent_at: "2026-12-02T10:00:00Z", opted_out_at: null, gym_member_id: "754", plan_name: "Silver PT 3 months", plan_amount: 11999, paid_amount: 10000, pending_amount: 1999, purchase_date: "2026-10-09", membership_expires_on: "2027-01-09" },
   { id: "c3", display_name: "Suresh B", phone_e164: "919000000003", language: "en", whatsapp_opt_in: false, consent_source: "Replied STOP", consent_at: "2026-11-02T10:00:00Z", opted_out_at: "2026-12-20T09:00:00Z" },
   { id: "c4", display_name: "Meena R", phone_e164: "919000000004", language: "en", whatsapp_opt_in: true, consent_source: "Gym admission form", consent_at: "2026-12-05T10:00:00Z", opted_out_at: null },
 ];
@@ -81,13 +81,13 @@ const demoDeliveries: Delivery[] = [
 export const api = {
   templates: () => (DEMO ? Promise.resolve(demoTemplates) : call<TemplateInfo[]>("/api/templates")),
   me: () => (DEMO ? Promise.resolve({ owner_id: "demo", role: "owner" }) : call<{ owner_id: string }>("/api/me")),
-  contacts: (page = 0, limit = 100) => (DEMO ? Promise.resolve({ data: demoContacts, total: demoContacts.length, page, limit }) : call<{ data: Contact[]; total: number; page: number; limit: number }>(`/api/contacts?page=${page}&limit=${limit}`)),
+  contacts: (page = 0, limit = 100, q = "") => (DEMO ? Promise.resolve((() => { const t = q.trim().toLowerCase(); const d = t ? demoContacts.filter(c => (c.display_name + c.phone_e164 + (c.gym_member_id ?? "")).toLowerCase().includes(t)) : demoContacts; return { data: d, total: d.length, page, limit }; })()) : call<{ data: Contact[]; total: number; page: number; limit: number }>(`/api/contacts?page=${page}&limit=${limit}${q.trim() ? "&q=" + encodeURIComponent(q.trim()) : ""}`)),
   importContacts: (file: File) => {
     if (DEMO) return Promise.resolve<ImportResult>({ rows: 5, inserted: 2, duplicates: 1, invalid: 1, no_consent: 1, invalid_rows: [{ row: 5, reason: "Invalid fields: phone" }], no_consent_rows: [{ row: 4, reason: "No verified WhatsApp opt-in" }] });
     const fd = new FormData(); fd.append("file", file);
     return call<ImportResult>("/api/contacts/import", { method: "POST", body: fd });
   },
-  addContact: (c: { name: string; phone: string; language: "en" | "kn"; consent_source: string }) => (DEMO ? Promise.resolve({ ...demoContacts[0], id: "n" + Date.now(), display_name: c.name, phone_e164: c.phone.replace(/\D/g, ""), language: c.language, consent_source: c.consent_source } as Contact) : call<Contact>("/api/contacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...c, opt_in: true }) })),
+  addContact: (c: { name: string; phone: string; language: "en" | "kn"; consent_source: string; gym_member_id?: string; plan_name?: string }) => (DEMO ? Promise.resolve({ ...demoContacts[0], id: "n" + Date.now(), display_name: c.name, phone_e164: c.phone.replace(/\D/g, ""), language: c.language, consent_source: c.consent_source } as Contact) : call<Contact>("/api/contacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...c, opt_in: true }) })),
   deleteContacts: (ids: string[]) => (DEMO ? Promise.resolve({ deleted: ids.length }) : call<{ deleted: number }>("/api/contacts/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) })),
   inbound: (filter = "", page = 0) => (DEMO ? Promise.resolve({ data: demoInbound.filter(m => !filter || (filter === "optout" ? m.is_opt_out : !m.reviewed)), total: demoInbound.length, unreviewed: demoInbound.filter(m => !m.reviewed).length, page, limit: 100 }) : call<{ data: Inbound[]; total: number; unreviewed: number; page: number; limit: number }>(`/api/inbound?page=${page}&limit=100${filter ? `&filter=${filter}` : ""}`)),
   reviewInbound: (ids: string[], reviewed = true) => (DEMO ? Promise.resolve({ updated: ids.length }) : call<{ updated: number }>("/api/inbound/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids, reviewed }) })),
