@@ -4,8 +4,8 @@ import { api, type Contact, type NewCampaign, type ParamSpec, type TemplateInfo 
 import { Chip, Err, fmt } from "./ui";
 import { consentKey } from "./Contacts";
 
-export default function Composer({ onDone }: { onDone: () => void }) {
-  const [name, setName] = useState(""); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
+export default function Composer({ onDone, initialName = "" }: { onDone: () => void; initialName?: string }) {
+  const [name, setName] = useState(initialName); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
   const [body, setBody] = useState(""); const [params, setParams] = useState<ParamSpec[]>([]);
   const [mediaUrl, setMediaUrl] = useState(""); const [mediaType, setMediaType] = useState("image"); const [when, setWhen] = useState("");
   const [tpls, setTpls] = useState<TemplateInfo[]>([]); const [tplErr, setTplErr] = useState(""); const [picked, setPicked] = useState<TemplateInfo | null>(null);

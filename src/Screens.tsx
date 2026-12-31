@@ -91,6 +91,44 @@ export function InboxPage() {
     <p className="cell-sub" style={{ marginTop: 12 }}>{fmt(total)} messages in total. Only replies from people in your contact list, and opt-out requests, are kept. Chats from your other WhatsApp automation are not copied here.</p></>;
 }
 
+/* ---------- Festival & special offers ---------- */
+type Occasion = { key: string; name: string; date: string; fixed: boolean; note: string };
+const OCCASIONS: Occasion[] = [
+  { key: "ny", name: "New Year", date: "2027-01-01", fixed: true, note: "Membership offers and resolution packs" },
+  { key: "sankranti", name: "Makar Sankranti", date: "2027-01-14", fixed: true, note: "Harvest festival greetings" },
+  { key: "republic", name: "Republic Day", date: "2027-01-26", fixed: true, note: "Patriotic offer or free trial day" },
+  { key: "women", name: "Women’s Day", date: "2027-03-08", fixed: true, note: "Ladies batch and offers" },
+  { key: "shivaratri", name: "Maha Shivaratri", date: "2027-03-06", fixed: false, note: "Greetings only" },
+  { key: "holi", name: "Holi", date: "2027-03-22", fixed: false, note: "Greetings and a fresh-start offer" },
+  { key: "ugadi", name: "Ugadi (Kannada New Year)", date: "2027-04-07", fixed: false, note: "Send in Kannada; new-year membership offer" },
+  { key: "yoga", name: "International Yoga Day", date: "2027-06-21", fixed: true, note: "Yoga and wellness classes" },
+  { key: "independence", name: "Independence Day", date: "2027-08-15", fixed: true, note: "Freedom offer" },
+  { key: "ganesh", name: "Ganesh Chaturthi", date: "2027-09-05", fixed: false, note: "Greetings" },
+  { key: "dussehra", name: "Dussehra", date: "2027-10-08", fixed: false, note: "Greetings and renewals offer" },
+  { key: "diwali", name: "Diwali", date: "2027-10-29", fixed: false, note: "Biggest offer of the year; send early" },
+  { key: "rajyotsava", name: "Kannada Rajyotsava", date: "2027-11-01", fixed: true, note: "Send in Kannada" },
+  { key: "xmas", name: "Christmas", date: "2027-12-25", fixed: true, note: "Greetings and year-end offer" },
+];
+const LEAD_DAYS = 5;
+export function OffersPage({ onPlan }: { onPlan: (name: string) => void }) {
+  const [dates, setDates] = useState<Record<string, string>>(() => { try { return JSON.parse(localStorage.getItem("gfk_offer_dates") ?? "{}"); } catch { return {}; } });
+  const setDate = (k: string, v: string) => { const n = { ...dates, [k]: v }; setDates(n); localStorage.setItem("gfk_offer_dates", JSON.stringify(n)); };
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = OCCASIONS.map(o => ({ ...o, date: dates[o.key] || o.date })).sort((a, b) => a.date.localeCompare(b.date));
+  const upcoming = rows.filter(r => r.date >= today); const past = rows.filter(r => r.date < today);
+  const days = (d: string) => Math.round((+new Date(d) - +new Date(today)) / 86400000);
+  const line = (o: Occasion & { date: string }) => { const n = days(o.date); const soon = n <= LEAD_DAYS + 9;
+    return <tr key={o.key}><td><b>{o.name}</b><div className="cell-sub">{o.note}</div></td>
+      <td><input className="input" type="date" value={o.date} onChange={e => setDate(o.key, e.target.value)} style={{ width: 160 }} aria-label={`${o.name} date`} />{!o.fixed && <div className="cell-sub">Date varies by calendar. Please confirm.</div>}</td>
+      <td>{n < 0 ? <span className="cell-sub">Passed</span> : n === 0 ? <Chip s="new" /> : <span className={soon ? "" : "cell-sub"}>{soon ? <b>in {n} days</b> : `in ${n} days`}</span>}</td>
+      <td><button className="btn sec" onClick={() => onPlan(`${o.name} offer ${o.date.slice(0, 4)}`)}>Plan campaign</button></td></tr>; };
+  return <><Head eyebrow="CAMPAIGNS" title="Festival & special offers" sub={`A calendar of occasions for 2027. Plan a campaign about ${LEAD_DAYS} days ahead so approved templates are ready.`} />
+    <div className="card tablewrap"><table><thead><tr><th>Occasion</th><th>Date</th><th>When</th><th></th></tr></thead><tbody>{upcoming.map(line)}
+      {!upcoming.length && <tr><td colSpan={4} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No upcoming occasions left in this list.</td></tr>}
+      {past.length > 0 && <tr><td colSpan={4} className="cell-sub" style={{ paddingTop: 20 }}>Passed this year</td></tr>}{past.map(line)}</tbody></table></div>
+    <p className="cell-sub" style={{ marginTop: 12 }}>“Plan campaign” opens Create campaign with a name filled in. You still choose the approved template and the opted-in recipients, and nothing is sent until you confirm. Festival dates you change here are saved in this browser.</p></>;
+}
+
 /* ---------- Scheduled campaigns ---------- */
 export function ScheduledPage({ go }: { go: (t: "campaigns") => void }) {
   const [rows, setRows] = useState<Campaign[]>([]); const [err, setErr] = useState("");

@@ -11,7 +11,7 @@ import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
-import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, InboxPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
+import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, InboxPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
@@ -50,7 +50,7 @@ const groups: NavGroup[] = [
     { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows.", phase: 3 },
     { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates.", phase: 3 },
     { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders.", phase: 3 },
-    { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns.", phase: 3 },
+    { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns.", ready: true },
     { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review.", phase: 3 }
   ]},
   { label: "System", items: [
@@ -98,6 +98,7 @@ function Login() {
 
 function Home({email}:{email:string}) {
   const [tab,setTab]=useState<Tab>("overview");
+  const [draftName,setDraftName]=useState("");
   const [query,setQuery]=useState(""); const [menu,setMenu]=useState(false);
   const active=groups.flatMap(g=>g.items).find(i=>i.id===tab)!;
   const search=(v:string)=>{setQuery(v);if(v&&tab!=="contacts"&&tab!=="campaigns")setTab("campaigns");};
@@ -126,7 +127,8 @@ function Home({email}:{email:string}) {
         {tab==="overview"&&<Overview go={setTab}/>}
         {tab==="contacts"&&<Contacts query={query}/>}
         {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")} query={query}/>}
-        {tab==="new"&&<Composer onDone={()=>setTab("campaigns")}/>}
+        {tab==="new"&&<Composer key={draftName} initialName={draftName} onDone={()=>{setDraftName("");setTab("campaigns");}}/>}
+        {tab==="offers"&&<OffersPage onPlan={n=>{setDraftName(n);setTab("new");}}/>}
         {tab==="import"&&<ImportPage onDone={()=>{}}/>}
         {tab==="consent"&&<ConsentPage/>}
         {tab==="templates"&&<TemplatesPage/>}
