@@ -1,0 +1,93 @@
+import "dotenv/config";
+import express,{Request,Response,NextFunction} from "express";
+import helmet from "helmet";
+import cors from "cors";
+import multer from "multer";
+import crypto from "node:crypto";
+import {createClient} from "@supabase/supabase-js";
+import * as XLSX from "xlsx";
+import {Queue} from "bullmq";
+import IORedis from "ioredis";
+import {z} from "zod";
+
+const required=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_VERIFY_TOKEN","WHATSAPP_APP_SECRET","REDIS_URL","OWNER_USER_ID"];
+for(const key of required) if(!process.env[key]) console.warn(`Missing environment variable: ${key}`);
+const app=express();
+app.use(helmet());
+app.use(cors({origin:(process.env.WEB_ORIGIN??"").split(",").filter(Boolean),credentials:true}));
+app.use(express.json({limit:"2mb"}));
+const supabase=createClient(process.env.SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}});
+const redis=new IORedis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
+const queue=new Queue("gfk-whatsapp-delivery",{connection:redis});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:1}});
+type AuthRequest=Request&{ownerId?:string};
+async function auth(req:AuthRequest,res:Response,next:NextFunction){
+ const token=req.header("authorization")?.replace(/^Bearer\s+/i,"");
+ if(!token)return res.status(401).json({error:"Missing bearer token"});
+ const {data,error}=await supabase.auth.getUser(token);
+ if(error||!data.user||data.user.id!==process.env.OWNER_USER_ID)return res.status(403).json({error:"Owner access required"});
+ req.ownerId=data.user.id;next();
+}
+const phone=(v:unknown)=>String(v??"").replace(/[\s()-]/g,"");
+const contactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(8).max(20),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.boolean(),consent_source:z.string().max(200).optional().default("")});
+app.get("/health",(_req,res)=>res.json({ok:true,service:"gfk-whatsapp-sender-api",mode:"isolated"}));
+app.get("/api/me",auth,(req:AuthRequest,res)=>res.json({owner_id:req.ownerId,role:"owner"}));
+app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
+ const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
+ const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
+ if(error)return res.status(500).json({error:error.message});res.json({data,total:count,page,limit});
+});
+app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest,res)=>{
+ if(!req.file)return res.status(400).json({error:"Upload an .xlsx or .csv file"});
+ let rows:any[]=[];try{const wb=XLSX.read(req.file.buffer,{type:"buffer"});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});}catch{return res.status(400).json({error:"Could not read spreadsheet"});}
+ const valid:any[]=[],invalid:any[]=[];
+ for(const [i,row] of rows.entries()){
+  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??"")});
+  if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields"});continue;}
+  if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
+  valid.push({owner_id:req.ownerId,...parsed.data,phone_e164:parsed.data.phone,whatsapp_opt_in:true});
+ }
+ let inserted=0,duplicates=0;
+ for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
+ res.json({rows:rows.length,inserted,duplicates,invalid:invalid.length,invalid_rows:invalid.slice(0,100),note:"Rows without verified opt-in were excluded."});
+});
+app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
+ const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),audience:"".constructor as any}).passthrough();
+ const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"Invalid campaign fields",details:parsed.error.flatten()});
+ const body=req.body;
+ const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
+ if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
+});
+app.get("/api/campaigns",auth,async(req:AuthRequest,res)=>{
+ const {data,error}=await supabase.from("gfk_campaigns").select("*,gfk_campaign_recipients(id,status)").eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).limit(100);
+ if(error)return res.status(500).json({error:error.message});res.json(data);
+});
+app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
+ const {data:campaign,error}=await supabase.from("gfk_campaigns").select("*").eq("id",req.params.id).eq("owner_id",req.ownerId!).single();
+ if(error||!campaign)return res.status(404).json({error:"Campaign not found"});
+ if(campaign.status!=="draft")return res.status(409).json({error:"Only draft campaigns can be prepared"});
+ const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).limit(10000);
+ if(ce)return res.status(500).json({error:ce.message});if(!contacts?.length)return res.status(400).json({error:"No eligible opted-in contacts"});
+ const recipients=contacts.map(c=>({owner_id:req.ownerId,campaign_id:campaign.id,contact_id:c.id,status:"queued"}));
+ for(let i=0;i<recipients.length;i+=500){const {error}=await supabase.from("gfk_campaign_recipients").insert(recipients.slice(i,i+500));if(error)return res.status(500).json({error:error.message});}
+ const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
+ if(ue)return res.status(500).json({error:ue.message});
+ if(!campaign.scheduled_at)await queue.add("dispatch-campaign",{campaignId:campaign.id,ownerId:req.ownerId},{jobId:`campaign:${campaign.id}`});
+ res.json({campaign_id:campaign.id,eligible_recipients:recipients.length,status:campaign.scheduled_at?"scheduled":"queued"});
+});
+app.get("/webhooks/whatsapp", (req,res)=>{
+ const mode=req.query["hub.mode"],token=req.query["hub.verify_token"],challenge=req.query["hub.challenge"];
+ if(mode==="subscribe"&&token===process.env.WHATSAPP_VERIFY_TOKEN)return res.status(200).send(challenge);
+ res.sendStatus(403);
+});
+app.post("/webhooks/whatsapp",express.raw({type:"application/json",limit:"2mb"}),async(req,res)=>{
+ const signature=req.header("x-hub-signature-256")??"";
+ const expected="sha256="+crypto.createHmac("sha256",process.env.WHATSAPP_APP_SECRET!).update(req.body).digest("hex");
+ const a=Buffer.from(signature),b=Buffer.from(expected);
+ if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.sendStatus(401);
+ let payload:any;try{payload=JSON.parse(req.body.toString("utf8"));}catch{return res.sendStatus(400);}
+ const changes=payload?.entry?.flatMap((e:any)=>e.changes??[])??[];
+ for(const change of changes){for(const status of change.value?.statuses??[]){await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:status.timestamp,payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});await supabase.from("gfk_campaign_recipients").update({status:status.status,updated_at:new Date().toISOString()}).eq("provider_message_id",status.id);}}
+ res.sendStatus(200);
+});
+app.listen(Number(process.env.PORT??8080),"0.0.0.0",()=>console.log("GFK WhatsApp Sender API listening"));
