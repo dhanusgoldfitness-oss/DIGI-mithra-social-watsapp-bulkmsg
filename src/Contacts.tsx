@@ -35,15 +35,13 @@ export default function Contacts() {
   </>;
 }
 
-function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function ImportPanel({ onDone, onClose }: { onDone: () => void; onClose?: () => void }) {
   const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [res, setRes] = useState<ImportResult | null>(null);
   const run = async () => { if (!file) return; setBusy(true); setErr(""); try { setRes(await api.importContacts(file)); onDone(); } catch (e: any) { setErr(e.message); } setBusy(false); };
-  return <div className="modalback" onClick={onClose}><div className="card modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="Import contacts">
-    <div className="row" style={{ justifyContent: "space-between" }}><h2>Import contacts</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
-    {!res ? <>
+  return !res ? <>
       <div className="drop"><input type="file" accept=".csv,.xlsx" onChange={e => setFile(e.target.files?.[0] ?? null)} aria-label="Choose a CSV or Excel file" />
         <p className="hint">CSV or XLSX, up to 8 MB. Columns: <b>name, phone, language, opt_in, consent_source, consent_at</b></p></div>
-      <p className="hint">Contacts without a recorded opt-in and source are left out. A phone number alone is not consent.</p>
+      <p className="hint">Contacts without a recorded opt-in and source are left out. A phone number alone is not consent. Phone numbers are cleaned automatically; 10-digit Indian numbers get +91.</p>
       <Err msg={err} />
       <button className="btn" disabled={!file || busy} onClick={run}>{busy ? "Importing…" : "Import file"}</button>
     </> : <>
@@ -53,8 +51,14 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
       {[...res.no_consent_rows, ...res.invalid_rows].length > 0 && <div className="card tablewrap"><table style={{ minWidth: 0 }}><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>
         {res.no_consent_rows.map(r => <tr key={"n" + r.row}><td>{r.row}</td><td><Chip s="noconsent" /> <span className="cell-sub">{r.reason}</span></td></tr>)}
         {res.invalid_rows.map(r => <tr key={"i" + r.row}><td>{r.row}</td><td><Chip s="failed" /> <span className="cell-sub">{r.reason}</span></td></tr>)}</tbody></table></div>}
-      <button className="btn" onClick={onClose}>Done</button>
-    </>}
+      <div className="row"><button className="btn" onClick={() => setRes(null)}>Import another file</button>{onClose && <button className="btn sec" onClick={onClose}>Done</button>}</div>
+    </>;
+}
+
+function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  return <div className="modalback" onClick={onClose}><div className="card modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="Import contacts">
+    <div className="row" style={{ justifyContent: "space-between" }}><h2>Import contacts</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><X size={20} /></button></div>
+    <ImportPanel onDone={onDone} onClose={onClose} />
   </div></div>;
 }
 

@@ -8,6 +8,10 @@ export type Contact = { id: string; display_name: string; phone_e164: string; la
 export type Recipient = { id: string; status: string };
 export type Campaign = { id: string; name: string; template_name: string; template_language_code: string | null; language: string; category: string; status: string; recipient_count: number; scheduled_at: string | null; created_at: string; gfk_campaign_recipients: Recipient[] };
 export type TemplateInfo = { name: string; language: string; category: "MARKETING" | "UTILITY" | "AUTHENTICATION"; body: string; body_params: number; header_format: "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT"; header_params: number; footer: string | null; buttons: string[]; unsupported: string | null };
+export type Delivery = { id: string; status: string; provider_message_id: string | null; error_code: string | null; error_message: string | null; updated_at: string; campaign_id: string; gfk_contacts: { display_name: string; phone_e164: string } | null; gfk_campaigns: { name: string } | null };
+export type Suppressed = { id: string; phone_e164: string; reason: string; created_at: string };
+export type SystemStatus = { checked_at: string; dry_run: boolean; graph_version: string; sender_phone_number_id: string | null; config: { access_token: boolean; app_secret: boolean; verify_token: boolean; business_account_id: boolean };
+  database: { ok: boolean; ms?: number; error?: string }; redis: { ok: boolean; ms?: number; error?: string }; queue: { ok: boolean; counts?: Record<string, number>; error?: string }; worker: { ok: boolean | null; count?: number }; last_webhook: { event_type: string; received_at: string } | null };
 export type ParamSpec = { source: "contact_name"; fallback?: string } | { source: "static"; value: string };
 export type NewCampaign = { name: string; template_name: string; template_language_code: string; language: "en" | "kn"; category: "MARKETING" | "UTILITY"; template_params: ParamSpec[]; media_url?: string; media_type?: string; scheduled_at?: string };
 export type ImportResult = { rows: number; inserted: number; duplicates: number; invalid: number; no_consent: number; invalid_rows: { row: number; reason: string }[]; no_consent_rows: { row: number; reason: string }[] };
@@ -45,6 +49,13 @@ const demoTemplates: TemplateInfo[] = [
   { name: "dgf_birthday", language: "en_US", category: "MARKETING", body: "Happy birthday {{1}}! Enjoy a free session on us this week.", body_params: 1, header_format: "IMAGE", header_params: 0, footer: null, buttons: ["Stop promotions"], unsupported: null },
 ];
 
+const demoDeliveries: Delivery[] = [
+  { id: "d1", status: "read", provider_message_id: "wamid.HBgM…A1", error_code: null, error_message: null, updated_at: "2026-12-30T09:20:00Z", campaign_id: "k1", gfk_contacts: { display_name: "Ravi Kumar", phone_e164: "919000000001" }, gfk_campaigns: { name: "New Year membership offer" } },
+  { id: "d2", status: "delivered", provider_message_id: "wamid.HBgM…B2", error_code: null, error_message: null, updated_at: "2026-12-30T09:18:00Z", campaign_id: "k1", gfk_contacts: { display_name: "Meena R", phone_e164: "919000000004" }, gfk_campaigns: { name: "New Year membership offer" } },
+  { id: "d3", status: "failed", provider_message_id: "wamid.HBgM…C3", error_code: "131026", error_message: "Message undeliverable · Recipient not on WhatsApp", updated_at: "2026-12-30T09:17:00Z", campaign_id: "k1", gfk_contacts: { display_name: "Suresh B", phone_e164: "919000000003" }, gfk_campaigns: { name: "New Year membership offer" } },
+  { id: "d4", status: "queued", provider_message_id: null, error_code: null, error_message: null, updated_at: "2026-12-31T08:00:00Z", campaign_id: "k2", gfk_contacts: { display_name: "ಅನಿತಾ ಗೌಡ", phone_e164: "919000000002" }, gfk_campaigns: { name: "Renewal reminder" } },
+];
+
 export const api = {
   templates: () => (DEMO ? Promise.resolve(demoTemplates) : call<TemplateInfo[]>("/api/templates")),
   me: () => (DEMO ? Promise.resolve({ owner_id: "demo", role: "owner" }) : call<{ owner_id: string }>("/api/me")),
@@ -56,6 +67,9 @@ export const api = {
   },
   addContact: (c: { name: string; phone: string; language: "en" | "kn"; consent_source: string }) => (DEMO ? Promise.resolve({ ...demoContacts[0], id: "n" + Date.now(), display_name: c.name, phone_e164: c.phone.replace(/\D/g, ""), language: c.language, consent_source: c.consent_source } as Contact) : call<Contact>("/api/contacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...c, opt_in: true }) })),
   deleteContacts: (ids: string[]) => (DEMO ? Promise.resolve({ deleted: ids.length }) : call<{ deleted: number }>("/api/contacts/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) })),
+  deliveries: (campaignId = "", status = "", page = 0) => (DEMO ? Promise.resolve({ data: demoDeliveries.filter(d => (!status || d.status === status) && (!campaignId || d.campaign_id === campaignId)), total: demoDeliveries.length, page, limit: 100 }) : call<{ data: Delivery[]; total: number; page: number; limit: number }>(`/api/deliveries?page=${page}&limit=100${campaignId ? `&campaign_id=${campaignId}` : ""}${status ? `&status=${status}` : ""}`)),
+  suppression: () => (DEMO ? Promise.resolve<Suppressed[]>([{ id: "s1", phone_e164: "919000000003", reason: "inbound_stop", created_at: "2026-12-20T09:00:00Z" }]) : call<Suppressed[]>("/api/suppression")),
+  system: () => (DEMO ? Promise.resolve<SystemStatus>({ checked_at: new Date().toISOString(), dry_run: true, graph_version: "v23.0", sender_phone_number_id: "1293149400553401", config: { access_token: true, app_secret: true, verify_token: true, business_account_id: true }, database: { ok: true, ms: 41 }, redis: { ok: true, ms: 6 }, queue: { ok: true, counts: { waiting: 0, active: 0, delayed: 0, failed: 0, completed: 12 } }, worker: { ok: true, count: 1 }, last_webhook: { event_type: "delivered", received_at: new Date(Date.now() - 36e5).toISOString() } }) : call<SystemStatus>("/api/system")),
   campaigns: () => (DEMO ? Promise.resolve(demoCampaigns) : call<Campaign[]>("/api/campaigns")),
   createCampaign: (c: NewCampaign) => (DEMO ? Promise.resolve({ id: "new" }) : call<{ id: string }>("/api/campaigns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) })),
   prepare: (id: string, contact_ids: string[]) => (DEMO ? Promise.resolve({ eligible_recipients: contact_ids.length, status: "queued" }) : call<{ eligible_recipients: number; status: string }>(`/api/campaigns/${id}/prepare`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contact_ids }) })),

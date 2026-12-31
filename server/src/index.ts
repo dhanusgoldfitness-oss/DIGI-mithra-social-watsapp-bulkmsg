@@ -69,6 +69,30 @@ app.post("/api/contacts/delete",auth,async(req:AuthRequest,res)=>{
  if(error)return res.status(500).json({error:error.message});
  res.json({deleted:(data??[]).length});
 });
+app.get("/api/suppression",auth,async(req:AuthRequest,res)=>{
+ const {data,error}=await supabase.from("gfk_suppression_list").select("id,phone_e164,reason,created_at").eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).limit(500);
+ if(error)return res.status(500).json({error:error.message});res.json(data);
+});
+app.get("/api/deliveries",auth,async(req:AuthRequest,res)=>{
+ const limit=Math.min(200,Math.max(1,Number(req.query.limit??100))),page=Math.max(0,Number(req.query.page??0));
+ let q=supabase.from("gfk_campaign_recipients").select("id,status,provider_message_id,error_code,error_message,updated_at,campaign_id,gfk_contacts(display_name,phone_e164),gfk_campaigns(name)",{count:"exact"}).eq("owner_id",req.ownerId!).order("updated_at",{ascending:false}).range(page*limit,page*limit+limit-1);
+ if(typeof req.query.campaign_id==="string"&&req.query.campaign_id)q=q.eq("campaign_id",req.query.campaign_id);
+ if(typeof req.query.status==="string"&&req.query.status)q=q.eq("status",req.query.status);
+ const {data,error,count}=await q;
+ if(error)return res.status(500).json({error:error.message});res.json({data,total:count,page,limit});
+});
+app.get("/api/system",auth,async(req:AuthRequest,res)=>{
+ const out:any={checked_at:new Date().toISOString(),dry_run:process.env.DRY_RUN==="true",graph_version:process.env.META_GRAPH_VERSION??"v23.0",sender_phone_number_id:process.env.WHATSAPP_PHONE_NUMBER_ID??null,
+  config:{access_token:!!process.env.WHATSAPP_ACCESS_TOKEN,app_secret:!!process.env.WHATSAPP_APP_SECRET,verify_token:!!process.env.WHATSAPP_VERIFY_TOKEN,business_account_id:!!process.env.WHATSAPP_BUSINESS_ACCOUNT_ID}};
+ const t0=Date.now();
+ try{const {error}=await supabase.from("gfk_contacts").select("id",{head:true,count:"exact"}).eq("owner_id",req.ownerId!).limit(1);out.database={ok:!error,ms:Date.now()-t0,error:error?.message};}catch(e:any){out.database={ok:false,error:e.message};}
+ const t1=Date.now();
+ try{await redis.ping();out.redis={ok:true,ms:Date.now()-t1};}catch(e:any){out.redis={ok:false,error:e.message};}
+ try{out.queue={ok:true,counts:await queue.getJobCounts("waiting","active","delayed","failed","completed")};}catch(e:any){out.queue={ok:false,error:e.message};}
+ try{const ws=await queue.getWorkers();out.worker={ok:ws.length>0,count:ws.length};}catch(e:any){out.worker={ok:null,error:"Could not read workers"};}
+ try{const {data}=await supabase.from("gfk_webhook_events").select("event_type,received_at").order("received_at",{ascending:false}).limit(1);out.last_webhook=data?.[0]??null;}catch{out.last_webhook=null;}
+ res.json(out);
+});
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);

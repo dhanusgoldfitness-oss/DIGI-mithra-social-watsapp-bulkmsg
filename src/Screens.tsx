@@ -1,0 +1,133 @@
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, RefreshCw, Search, XCircle, CircleHelp } from "lucide-react";
+import { api, DEMO, type Campaign, type Contact, type Delivery, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
+import { ImportPanel, consentKey } from "./Contacts";
+import { Chip, Err, Stat, fmt, when } from "./ui";
+
+const Head = ({ eyebrow, title, sub, right }: { eyebrow: string; title: string; sub: string; right?: React.ReactNode }) =>
+  <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p className="sub">{sub}</p></div>{right}</div>;
+const when2 = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
+
+/* ---------- Import contacts ---------- */
+export function ImportPage({ onDone }: { onDone: () => void }) {
+  return <><Head eyebrow="CONTACTS" title="Import contacts" sub="Upload a CSV or Excel file. Every row needs a recorded opt-in and where it came from." />
+    <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 760 }}><ImportPanel onDone={onDone} /></div></>;
+}
+
+/* ---------- Message templates ---------- */
+export function TemplatesPage() {
+  const [rows, setRows] = useState<TemplateInfo[]>([]); const [err, setErr] = useState(""); const [q, setQ] = useState(""); const [busy, setBusy] = useState(true);
+  const load = () => { setBusy(true); setErr(""); api.templates().then(setRows).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, []);
+  const shown = useMemo(() => rows.filter(t => (t.name + t.body).toLowerCase().includes(q.toLowerCase())), [rows, q]);
+  return <><Head eyebrow="CAMPAIGNS" title="Message templates" sub="Approved Meta templates only. Unapproved templates can't be sent." right={<button className="btn sec" onClick={load} disabled={busy}><RefreshCw size={16} />Refresh</button>} />
+    <div style={{ position: "relative", maxWidth: 420 }}><Search size={16} style={{ position: "absolute", left: 12, top: 13, color: "var(--muted)" }} /><input className="input" style={{ paddingLeft: 36 }} placeholder="Search templates" value={q} onChange={e => setQ(e.target.value)} aria-label="Search templates" /></div>
+    <Err msg={err} />
+    <div className="module-grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))" }}>
+      {shown.map(t => <div className="card pad" key={t.name + t.language} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}><b className="phone">{t.name}</b><span className={`chip ${t.category === "MARKETING" ? "info" : "ok"}`}>{t.category === "MARKETING" ? "Marketing" : t.category === "UTILITY" ? "Utility" : "Auth"}</span></div>
+        <div className="cell-sub">{t.language} · {t.body_params} variable{t.body_params === 1 ? "" : "s"} · header {t.header_format.toLowerCase()}{t.buttons.length ? ` · buttons: ${t.buttons.join(", ")}` : ""}</div>
+        <div className="bubble" style={{ alignSelf: "stretch", maxWidth: "100%", borderRadius: 10 }}>{t.body || "—"}</div>
+        {t.footer && <div className="cell-sub">{t.footer}</div>}
+        {t.unsupported && <div className="chip warn">{t.unsupported}</div>}
+      </div>)}
+      {!shown.length && !busy && !err && <div className="cell-sub">No approved templates found.</div>}
+    </div></>;
+}
+
+/* ---------- Consent & suppression ---------- */
+export function ConsentPage() {
+  const [contacts, setContacts] = useState<Contact[]>([]); const [sup, setSup] = useState<Suppressed[]>([]); const [err, setErr] = useState("");
+  useEffect(() => { Promise.all([api.contacts(0, 100), api.suppression()]).then(([c, s]) => { setContacts(c.data); setSup(s); }).catch(e => setErr(e.message)); }, []);
+  const opted = contacts.filter(c => consentKey(c) === "optedout"), no = contacts.filter(c => consentKey(c) === "noconsent"), ok = contacts.filter(c => consentKey(c) === "eligible");
+  return <><Head eyebrow="CONTACTS" title="Consent & suppression" sub="Who can be messaged, how they agreed, and who must never be messaged." />
+    <Err msg={err} />
+    <div className="stats"><Stat label="Opted in" value={fmt(ok.length)} /><Stat label="Opted out" value={fmt(opted.length)} /><Stat label="No consent" value={fmt(no.length)} /><Stat label="Suppression list" value={fmt(sup.length)} note="Blocked even if re-added" /></div>
+    <div className="card"><div className="pad"><h2 style={{ fontSize: 17 }}>Suppression list</h2><p className="hint" style={{ margin: 0 }}>Numbers that replied STOP. They are checked again right before every message.</p></div>
+      <div className="tablewrap"><table><thead><tr><th>Number</th><th>Reason</th><th>Since</th></tr></thead><tbody>
+        {sup.map(s => <tr key={s.id}><td className="phone">{s.phone_e164}</td><td>{s.reason.replace("inbound_", "Replied ").replace("_", " ")}</td><td>{when(s.created_at)}</td></tr>)}
+        {!sup.length && <tr><td colSpan={3} className="cell-sub" style={{ textAlign: "center", padding: 24 }}>Nobody has opted out yet.</td></tr>}</tbody></table></div></div>
+    <div className="card"><div className="pad"><h2 style={{ fontSize: 17 }}>Consent evidence</h2><p className="hint" style={{ margin: 0 }}>The first 100 contacts, with how and when each agreed.</p></div>
+      <div className="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Source</th><th>Consent date</th><th>Opted out</th></tr></thead><tbody>
+        {contacts.map(c => <tr key={c.id}><td><b>{c.display_name || "—"}</b></td><td className="phone">{c.phone_e164}</td><td><Chip s={consentKey(c)} /></td><td>{c.consent_source ?? "—"}</td><td>{when(c.consent_at)}</td><td>{when(c.opted_out_at)}</td></tr>)}</tbody></table></div></div></>;
+}
+
+/* ---------- Delivery monitor ---------- */
+export function DeliveryPage() {
+  const [rows, setRows] = useState<Delivery[]>([]); const [total, setTotal] = useState(0); const [status, setStatus] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const load = () => { setBusy(true); setErr(""); api.deliveries("", status).then(r => { setRows(r.data); setTotal(r.total); }).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, [status]);
+  useEffect(() => { const t = setInterval(load, 10000); return () => clearInterval(t); }, [status]);
+  return <><Head eyebrow="MESSAGING" title="Delivery monitor" sub={`${fmt(total)} messages${status ? ` with status “${status}”` : ""} · refreshes every 10 seconds`}
+    right={<div className="row"><select className="input" style={{ width: 170 }} value={status} onChange={e => setStatus(e.target.value)} aria-label="Filter by status"><option value="">All statuses</option>{["queued", "sending", "accepted", "sent", "delivered", "read", "failed", "suppressed"].map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select><button className="iconbtn" onClick={load} aria-label="Refresh"><RefreshCw size={18} /></button></div>} />
+    <Err msg={err} />
+    <div className="card tablewrap"><table><thead><tr><th>Contact</th><th>Campaign</th><th>Status</th><th>Updated</th><th>Detail</th></tr></thead><tbody>
+      {rows.map(d => <tr key={d.id}><td><b>{d.gfk_contacts?.display_name || "—"}</b><div className="cell-sub phone">{d.gfk_contacts?.phone_e164}</div></td><td>{d.gfk_campaigns?.name}</td><td><Chip s={d.status} /></td><td>{when2(d.updated_at)}</td>
+        <td>{d.status === "failed" ? <span className="cell-sub">{d.error_code ? `Error ${d.error_code}: ` : ""}{d.error_message ?? "No reason recorded"}</span> : <span className="cell-sub phone">{d.provider_message_id ?? "—"}</span>}</td></tr>)}
+      {!rows.length && !busy && <tr><td colSpan={5} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No messages yet.</td></tr>}</tbody></table></div></>;
+}
+
+/* ---------- Scheduled campaigns ---------- */
+export function ScheduledPage({ go }: { go: (t: "campaigns") => void }) {
+  const [rows, setRows] = useState<Campaign[]>([]); const [err, setErr] = useState("");
+  useEffect(() => { api.campaigns().then(c => setRows(c.filter(x => x.scheduled_at && ["scheduled", "ready", "paused", "draft"].includes(x.status)).sort((a, b) => +new Date(a.scheduled_at!) - +new Date(b.scheduled_at!)))).catch(e => setErr(e.message)); }, []);
+  return <><Head eyebrow="CAMPAIGNS" title="Scheduled campaigns" sub="Campaigns waiting for their send time. Open a campaign to pause it before it goes out." />
+    <Err msg={err} />
+    <div className="card tablewrap"><table><thead><tr><th>Campaign</th><th>Sends at</th><th>Recipients</th><th>Status</th><th></th></tr></thead><tbody>
+      {rows.map(c => <tr key={c.id}><td><b>{c.name}</b><div className="cell-sub phone">{c.template_name}</div></td><td>{when2(c.scheduled_at)}</td><td>{fmt(c.recipient_count)}</td><td><Chip s={c.status} /></td><td><button className="btn sec" onClick={() => go("campaigns")}>Manage</button></td></tr>)}
+      {!rows.length && <tr><td colSpan={5} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>Nothing scheduled. Pick a send time when you create a campaign.</td></tr>}</tbody></table></div></>;
+}
+
+/* ---------- WhatsApp API + System health ---------- */
+function useSystem() {
+  const [s, setS] = useState<SystemStatus | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const load = () => { setBusy(true); setErr(""); api.system().then(setS).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, []);
+  return { s, err, busy, load };
+}
+const Row = ({ label, ok, detail }: { label: string; ok: boolean | null | undefined; detail?: React.ReactNode }) =>
+  <div className="settingrow" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
+    {ok === null || ok === undefined ? <CircleHelp size={20} color="var(--muted)" /> : ok ? <CheckCircle2 size={20} color="var(--green)" /> : <XCircle size={20} color="var(--bad)" />}
+    <b style={{ flex: 1 }}>{label}</b><span className="cell-sub">{detail}</span></div>;
+
+export function ConnectionPage() {
+  const { s, err, busy, load } = useSystem();
+  return <><Head eyebrow="SYSTEM" title="WhatsApp API" sub="Connection to Meta. Secret values are never shown, only whether they are set." right={<button className="btn sec" onClick={load} disabled={busy}><RefreshCw size={16} />Check again</button>} />
+    <Err msg={err} />
+    {s && <><div className="card pad">
+      <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ fontSize: 17 }}>Sending mode</h2>{s.dry_run ? <span className="chip warn">Dry run · nothing is sent</span> : <span className="chip ok">Live · messages are sent</span>}</div>
+      <p className="hint" style={{ margin: "6px 0 0" }}>{s.dry_run ? "Campaigns complete without calling WhatsApp. Safe for testing." : "Campaigns send real WhatsApp messages."}</p></div>
+      <div className="card pad"><h2 style={{ fontSize: 17, marginBottom: 6 }}>Connection</h2>
+        <Row label="Access token" ok={s.config.access_token} detail={s.config.access_token ? "Set" : "Missing"} />
+        <Row label="Business account ID (template list)" ok={s.config.business_account_id} detail={s.config.business_account_id ? "Set" : "Missing"} />
+        <Row label="Webhook app secret" ok={s.config.app_secret} detail={s.config.app_secret ? "Set" : "Missing"} />
+        <Row label="Webhook verify token" ok={s.config.verify_token} detail={s.config.verify_token ? "Set" : "Missing"} />
+        <Row label="Sender phone number ID" ok={!!s.sender_phone_number_id} detail={<span className="phone">{s.sender_phone_number_id ?? "Missing"}</span>} />
+        <Row label="Last webhook received" ok={s.last_webhook ? true : null} detail={s.last_webhook ? `${s.last_webhook.event_type} · ${when2(s.last_webhook.received_at)}` : "None yet. Set the callback URL in Meta."} />
+        <Row label="Graph API version" ok={true} detail={s.graph_version} /></div>
+      <div className="card pad"><h2 style={{ fontSize: 17 }}>Webhook address for Meta</h2><p className="hint">Callback URL</p><code className="phone">{DEMO ? "https://…/webhooks/whatsapp" : `${(import.meta.env.VITE_API_URL as string) ?? ""}/webhooks/whatsapp`}</code><p className="hint">Subscribe to the <b>messages</b> field. The verify token is the one saved in the server settings.</p></div></>}</>;
+}
+
+export function HealthPage() {
+  const { s, err, busy, load } = useSystem();
+  useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
+  return <><Head eyebrow="SYSTEM" title="System health" sub="Live checks of the parts that deliver your messages." right={<button className="btn sec" onClick={load} disabled={busy}><RefreshCw size={16} />Check now</button>} />
+    <Err msg={err} />
+    {s && <><div className="card pad"><Row label="API" ok={true} detail="Responding" />
+      <Row label="Database" ok={s.database.ok} detail={s.database.ok ? `${s.database.ms} ms` : s.database.error} />
+      <Row label="Redis" ok={s.redis.ok} detail={s.redis.ok ? `${s.redis.ms} ms` : s.redis.error} />
+      <Row label="Queue" ok={s.queue.ok} detail={s.queue.ok ? "Connected" : s.queue.error} />
+      <Row label="Sending worker" ok={s.worker.ok} detail={s.worker.ok === null ? "Could not tell" : s.worker.ok ? `${s.worker.count} running` : "Not running. Campaigns will wait."} />
+      <Row label="Last webhook" ok={s.last_webhook ? true : null} detail={s.last_webhook ? when2(s.last_webhook.received_at) : "None yet"} /></div>
+      {s.queue.counts && <div className="stats">{Object.entries(s.queue.counts).slice(0, 4).map(([k, v]) => <Stat key={k} label={k} value={fmt(v)} />)}</div>}
+      <p className="hint">Checked {when2(s.checked_at)} · refreshes every 15 seconds</p></>}</>;
+}
+
+/* ---------- Settings ---------- */
+export function SettingsPage({ email }: { email: string }) {
+  return <><Head eyebrow="SYSTEM" title="Settings" sub="Read-only for now. Preferences you can change will arrive with the next release." />
+    <div className="card pad" style={{ maxWidth: 640 }}>
+      {[["Signed in as", email || "—"], ["Time zone", "Asia/Kolkata (IST)"], ["Default message language", "English (Kannada per contact)"], ["Access", "Owner only. Other accounts are refused by the server."], ["Business", "Gold Fitness Kengeri"]].map(([k, v]) =>
+        <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "12px 0", borderTop: "1px solid var(--line)" }}><span className="cell-sub">{k}</span><b style={{ textAlign: "right" }}>{v}</b></div>)}</div></>;
+}
+

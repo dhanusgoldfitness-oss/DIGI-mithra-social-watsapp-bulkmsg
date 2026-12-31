@@ -11,6 +11,7 @@ import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
+import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
@@ -18,45 +19,45 @@ type Tab =
   | "inbox" | "delivery" | "automation" | "birthdays" | "renewals" | "offers"
   | "ai" | "connection" | "health" | "logs" | "settings";
 
-type NavItem = { id: Tab; label: string; icon: LucideIcon; description: string; ready?: boolean };
+type NavItem = { id: Tab; label: string; icon: LucideIcon; description: string; ready?: boolean; phase?: 2 | 3 };
 type NavGroup = { label: string; items: NavItem[] };
 
 const groups: NavGroup[] = [
   { label: "Overview", items: [
     { id: "overview", label: "Dashboard", icon: LayoutDashboard, description: "Campaign and contact overview.", ready: true },
-    { id: "analytics", label: "Analytics & reports", icon: BarChart3, description: "Performance trends, delivery metrics and downloadable campaign reports." }
+    { id: "analytics", label: "Analytics & reports", icon: BarChart3, description: "Performance trends, delivery metrics and downloadable campaign reports.", phase: 2 }
   ]},
   { label: "Contacts", items: [
     { id: "contacts", label: "All contacts", icon: ContactRound, description: "Search and manage your customer contact records.", ready: true },
-    { id: "import", label: "Import contacts", icon: FileUp, description: "Import CSV and Excel files with consent evidence." },
-    { id: "groups", label: "Contact groups", icon: Users, description: "Organize contacts into reusable customer groups." },
-    { id: "segments", label: "Tags & segments", icon: Tags, description: "Build reusable filters by language, membership or customer type." },
-    { id: "consent", label: "Consent & suppression", icon: ShieldCheck, description: "Review opt-in evidence, opt-outs and suppressed numbers." }
+    { id: "import", label: "Import contacts", icon: FileUp, description: "Import CSV and Excel files with consent evidence.", ready: true },
+    { id: "groups", label: "Contact groups", icon: Users, description: "Organize contacts into reusable customer groups.", phase: 2 },
+    { id: "segments", label: "Tags & segments", icon: Tags, description: "Build reusable filters by language, membership or customer type.", phase: 2 },
+    { id: "consent", label: "Consent & suppression", icon: ShieldCheck, description: "Review opt-in evidence, opt-outs and suppressed numbers.", ready: true }
   ]},
   { label: "Campaigns", items: [
     { id: "new", label: "Create campaign", icon: Send, description: "Build a new campaign with approved WhatsApp templates.", ready: true },
     { id: "campaigns", label: "All campaigns", icon: FolderOpen, description: "Review drafts, queued, active and completed campaigns.", ready: true },
-    { id: "scheduled", label: "Scheduled campaigns", icon: CalendarClock, description: "Review and manage campaigns scheduled for later." },
-    { id: "templates", label: "Message templates", icon: FileText, description: "Browse approved Meta templates and their required parameters." },
-    { id: "media", label: "Media library", icon: Image, description: "Manage campaign images, videos and documents." }
+    { id: "scheduled", label: "Scheduled campaigns", icon: CalendarClock, description: "Review and manage campaigns scheduled for later.", ready: true },
+    { id: "templates", label: "Message templates", icon: FileText, description: "Browse approved Meta templates and their required parameters.", ready: true },
+    { id: "media", label: "Media library", icon: Image, description: "Manage campaign images, videos and documents.", phase: 2 }
   ]},
   { label: "Messaging", items: [
-    { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies." },
-    { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests." },
-    { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages." }
+    { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies.", phase: 2 },
+    { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests.", phase: 2 },
+    { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages.", ready: true }
   ]},
   { label: "Automation", items: [
-    { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows." },
-    { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates." },
-    { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders." },
-    { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns." },
-    { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review." }
+    { id: "automation", label: "Automation rules", icon: Workflow, description: "Configure consent-aware messaging workflows.", phase: 3 },
+    { id: "birthdays", label: "Birthday campaigns", icon: Cake, description: "Plan birthday greetings using approved templates.", phase: 3 },
+    { id: "renewals", label: "Membership renewals", icon: RefreshCw, description: "Plan membership expiry and renewal reminders.", phase: 3 },
+    { id: "offers", label: "Festival & special offers", icon: CalendarDays, description: "Organize festival and promotional campaigns.", phase: 3 },
+    { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review.", phase: 3 }
   ]},
   { label: "System", items: [
-    { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration." },
-    { id: "health", label: "System health", icon: Activity, description: "Inspect API, database, Redis and worker health." },
-    { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity." },
-    { id: "settings", label: "Settings", icon: Settings, description: "Manage application preferences and owner settings." }
+    { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration.", ready: true },
+    { id: "health", label: "System health", icon: Activity, description: "Inspect API, database, Redis and worker health.", ready: true },
+    { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity.", phase: 2 },
+    { id: "settings", label: "Settings", icon: Settings, description: "Manage application preferences and owner settings.", ready: true }
   ]}
 ];
 
@@ -122,7 +123,15 @@ function Home({email}:{email:string}) {
         {tab==="contacts"&&<Contacts/>}
         {tab==="campaigns"&&<Campaigns onNew={()=>setTab("new")}/>}
         {tab==="new"&&<Composer onDone={()=>setTab("campaigns")}/>}
-        {!["overview","contacts","campaigns","new"].includes(tab)&&<ModulePage item={active}/>}
+        {tab==="import"&&<ImportPage onDone={()=>{}}/>}
+        {tab==="consent"&&<ConsentPage/>}
+        {tab==="templates"&&<TemplatesPage/>}
+        {tab==="delivery"&&<DeliveryPage/>}
+        {tab==="scheduled"&&<ScheduledPage go={t=>setTab(t)}/>}
+        {tab==="connection"&&<ConnectionPage/>}
+        {tab==="health"&&<HealthPage/>}
+        {tab==="settings"&&<SettingsPage email={email}/>}
+        {!active.ready&&<ModulePage item={active}/>}
       </main>
     </div>
   </div>;
@@ -132,7 +141,7 @@ function ModulePage({item}:{item:NavItem}) {
   const Icon=item.icon;
   return <section className="module-page">
     <div className="module-heading"><div className="module-icon"><Icon size={23}/></div><div><div className="eyebrow">GFK WHATSAPP COMMAND CENTER</div><h1>{item.label}</h1><p>{item.description}</p></div></div>
-    <div className="module-notice"><div className="notice-icon"><CircleHelp size={19}/></div><div><b>Navigation is ready</b><p>This section is included in the application navigation. Its dedicated data view and actions are the next implementation step.</p></div></div>
+    <div className="module-notice"><div className="notice-icon"><CircleHelp size={19}/></div><div><b>{item.phase?`Planned · Phase ${item.phase}`:"Coming soon"}</b><p>This section is in the navigation, but it does not do anything yet. {item.phase===3?"It is part of the automation phase and will only send to opted-in contacts with approved templates.":"It is planned after the core sending screens."}</p></div></div>
     <div className="module-grid">
       <div className="module-card"><span className="module-card-icon"><ShieldCheck size={18}/></span><b>Owner-only access</b><p>Protected by the GFK owner authentication flow.</p></div>
       <div className="module-card"><span className="module-card-icon"><Database size={18}/></span><b>Dedicated data layer</b><p>Uses the separate GFK WhatsApp Sender backend and database.</p></div>
