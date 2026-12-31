@@ -11,7 +11,7 @@ import Contacts from "./Contacts";
 import Campaigns, { summarize } from "./Campaigns";
 import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
-import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, InboxPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
+import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
@@ -39,10 +39,10 @@ const groups: NavGroup[] = [
     { id: "campaigns", label: "All campaigns", icon: FolderOpen, description: "Review drafts, queued, active and completed campaigns.", ready: true },
     { id: "scheduled", label: "Scheduled campaigns", icon: CalendarClock, description: "Review and manage campaigns scheduled for later.", ready: true },
     { id: "templates", label: "Message templates", icon: FileText, description: "Browse approved Meta templates and their required parameters.", ready: true },
-    { id: "media", label: "Media library", icon: Image, description: "Manage campaign images, videos and documents.", phase: 2 }
+    { id: "media", label: "Media library", icon: Image, description: "Manage campaign images, videos and documents.", ready: true }
   ]},
   { label: "Messaging", items: [
-    { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies.", phase: 2 },
+    { id: "conversations", label: "Live conversations", icon: MessagesSquare, description: "Review customer conversations and replies.", ready: true },
     { id: "inbox", label: "Incoming messages", icon: Bell, description: "Review inbound messages and customer requests.", ready: true },
     { id: "delivery", label: "Delivery monitor", icon: CheckCircle2, description: "Track sent, delivered, read, failed and suppressed messages.", ready: true }
   ]},
@@ -56,7 +56,7 @@ const groups: NavGroup[] = [
   { label: "System", items: [
     { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration.", ready: true },
     { id: "health", label: "System health", icon: Activity, description: "Inspect API, database, Redis and worker health.", ready: true },
-    { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity.", phase: 2 },
+    { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity.", ready: true },
     { id: "settings", label: "Settings", icon: Settings, description: "Manage application preferences and owner settings.", ready: true }
   ]}
 ];
@@ -133,6 +133,9 @@ function Home({email}:{email:string}) {
         {tab==="consent"&&<ConsentPage/>}
         {tab==="templates"&&<TemplatesPage/>}
         {tab==="inbox"&&<InboxPage/>}
+        {tab==="conversations"&&<ConversationsPage/>}
+        {tab==="media"&&<MediaPage/>}
+        {tab==="logs"&&<LogsPage/>}
         {tab==="delivery"&&<DeliveryPage/>}
         {tab==="scheduled"&&<ScheduledPage go={t=>setTab(t)}/>}
         {tab==="connection"&&<ConnectionPage/>}

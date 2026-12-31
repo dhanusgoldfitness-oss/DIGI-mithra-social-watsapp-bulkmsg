@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, RefreshCw, Search, XCircle, CircleHelp } from "lucide-react";
-import { api, DEMO, type Campaign, type Contact, type Delivery, type Inbound, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
+import { api, DEMO, type Campaign, type Contact, type ActivityEvent, type Delivery, type Inbound, type MediaItem, type Suppressed, type SystemStatus, type TemplateInfo } from "./api";
 import { ImportPanel, consentKey } from "./Contacts";
 import { Chip, Err, Stat, fmt, when } from "./ui";
 
@@ -127,6 +127,58 @@ export function OffersPage({ onPlan }: { onPlan: (name: string) => void }) {
       {!upcoming.length && <tr><td colSpan={4} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No upcoming occasions left in this list.</td></tr>}
       {past.length > 0 && <tr><td colSpan={4} className="cell-sub" style={{ paddingTop: 20 }}>Passed this year</td></tr>}{past.map(line)}</tbody></table></div>
     <p className="cell-sub" style={{ marginTop: 12 }}>“Plan campaign” opens Create campaign with a name filled in. You still choose the approved template and the opted-in recipients, and nothing is sent until you confirm. Festival dates you change here are saved in this browser.</p></>;
+}
+
+/* ---------- Activity & audit logs ---------- */
+const KIND: Record<string, string> = { campaign: "Campaign", contact: "Contact", suppression: "Blocked", optout: "Opt-out", reply: "Reply" };
+export function LogsPage() {
+  const [rows, setRows] = useState<ActivityEvent[]>([]); const [kind, setKind] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  const load = () => { setBusy(true); setErr(""); api.activity().then(r => setRows(r.data)).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, []);
+  const shown = rows.filter(r => !kind || r.kind === kind);
+  return <><Head eyebrow="SYSTEM" title="Activity & audit logs" sub="Recent campaigns, contacts added, opt-outs and replies, newest first." right={<div className="row"><select className="input" style={{ width: 170 }} value={kind} onChange={e => setKind(e.target.value)} aria-label="Filter activity"><option value="">All activity</option>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select><button className="iconbtn" onClick={load} aria-label="Refresh"><RefreshCw size={18} /></button></div>} />
+    <Err msg={err} />
+    <div className="card tablewrap"><table><thead><tr><th>When</th><th>Type</th><th>Activity</th></tr></thead><tbody>
+      {shown.map(r => <tr key={r.id}><td style={{ whiteSpace: "nowrap" }}>{when2(r.at)}</td><td><span className="chip info">{KIND[r.kind] ?? r.kind}</span></td><td><b>{r.title}</b><div className="cell-sub">{r.detail}</div></td></tr>)}
+      {!shown.length && !busy && <tr><td colSpan={3} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No activity yet.</td></tr>}</tbody></table></div>
+    <p className="cell-sub" style={{ marginTop: 12 }}>This is built from your own data, so it shows what happened, not which sign-in did it. A full sign-in audit trail is a later addition.</p></>;
+}
+
+/* ---------- Live conversations (view-only) ---------- */
+export function ConversationsPage() {
+  const [rows, setRows] = useState<Inbound[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true); const [sel, setSel] = useState("");
+  const load = () => { setBusy(true); setErr(""); api.inbound("").then(r => setRows(r.data)).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
+  useEffect(load, []);
+  useEffect(() => { const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
+  const threads = useMemo(() => { const m = new Map<string, Inbound[]>(); rows.forEach(r => m.set(r.from_phone, [...(m.get(r.from_phone) ?? []), r])); return [...m.entries()].map(([phone, msgs]) => ({ phone, msgs: msgs.sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at)) })).sort((a, b) => +new Date(b.msgs[b.msgs.length - 1].received_at) - +new Date(a.msgs[a.msgs.length - 1].received_at)); }, [rows]);
+  const cur = threads.find(t => t.phone === sel) ?? threads[0];
+  const nameOf = (msgs: Inbound[]) => msgs[0].gfk_contacts?.display_name || msgs[0].profile_name || "+" + msgs[0].from_phone;
+  return <><Head eyebrow="MESSAGING" title="Live conversations" sub="Replies grouped by customer. View only: reply from the WhatsApp Business app on your phone." right={<button className="iconbtn" onClick={load} aria-label="Refresh"><RefreshCw size={18} /></button>} />
+    <Err msg={err} />
+    {!threads.length && !busy ? <div className="card pad cell-sub" style={{ textAlign: "center" }}>No conversations yet. When a contact replies, the thread appears here.</div> :
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 320px) 1fr", gap: 16, alignItems: "start" }}>
+      <div className="card" style={{ padding: 8 }}>{threads.map(t => { const last = t.msgs[t.msgs.length - 1]; const on = t.phone === cur?.phone;
+        return <button key={t.phone} className={"nav-item" + (on ? " active" : "")} style={{ width: "100%", height: "auto", flexDirection: "column", alignItems: "flex-start", padding: "10px 12px" }} onClick={() => setSel(t.phone)}>
+          <b>{nameOf(t.msgs)}</b><span className="cell-sub" style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{last.body || `(${last.msg_type})`}</span></button>; })}</div>
+      {cur && <div className="card pad" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div><b>{nameOf(cur.msgs)}</b><div className="cell-sub phone">+{cur.phone}</div></div>
+        {cur.msgs.map(m => <div key={m.id} style={{ alignSelf: "flex-start", maxWidth: "80%", background: "var(--card2, #1d2a3a)", borderRadius: 12, padding: "8px 12px" }}>
+          <div>{m.body || <span className="cell-sub">({m.msg_type})</span>}</div><div className="cell-sub" style={{ fontSize: 11, marginTop: 4 }}>{when2(m.received_at)}{m.is_opt_out ? " · opt-out" : ""}</div></div>)}
+        <p className="cell-sub">Only the customer’s messages are shown. Sending a free-form reply from here is not built.</p></div>}
+    </div>}</>;
+}
+
+/* ---------- Media library ---------- */
+export function MediaPage() {
+  const [rows, setRows] = useState<MediaItem[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
+  useEffect(() => { api.media().then(r => setRows(r.data)).catch(e => setErr(e.message)).finally(() => setBusy(false)); }, []);
+  return <><Head eyebrow="CAMPAIGNS" title="Media library" sub="Images, videos and documents you have already used in campaigns. Re-use a link when you create the next one." />
+    <Err msg={err} />
+    <div className="card tablewrap"><table><thead><tr><th>Preview</th><th>Link</th><th>Used</th><th>Last used</th></tr></thead><tbody>
+      {rows.map(m => <tr key={m.url}><td style={{ width: 90 }}>{m.type === "image" ? <img src={m.url} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8 }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} /> : <span className="chip info">{m.type}</span>}</td>
+        <td style={{ maxWidth: 360, wordBreak: "break-all" }}><span className="cell-sub phone">{m.url}</span><div className="cell-sub">{m.campaigns.join(", ")}</div></td><td>{m.uses}×</td><td>{when2(m.last_used)}</td></tr>)}
+      {!rows.length && !busy && <tr><td colSpan={4} className="cell-sub" style={{ textAlign: "center", padding: 28 }}>No media used yet. Campaigns with an image, video or document header will list it here.</td></tr>}</tbody></table></div>
+    <p className="cell-sub" style={{ marginTop: 12 }}>Uploading files from here is not built yet. Host the file at a public https link and paste it into the campaign.</p></>;
 }
 
 /* ---------- Scheduled campaigns ---------- */

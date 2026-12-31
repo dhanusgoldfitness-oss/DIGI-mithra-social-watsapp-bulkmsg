@@ -111,6 +111,31 @@ app.post("/api/inbound/review",auth,async(req:AuthRequest,res)=>{
  if(error)return res.status(500).json({error:error.message});
  res.json({updated:(data??[]).length});
 });
+app.get("/api/activity",auth,async(req:AuthRequest,res)=>{
+ const o=req.ownerId!;
+ const [camps,conts,supp,inb]=await Promise.all([
+  supabase.from("gfk_campaigns").select("id,name,status,recipient_count,template_name,created_at").eq("owner_id",o).order("created_at",{ascending:false}).limit(50),
+  supabase.from("gfk_contacts").select("id,display_name,phone_e164,consent_source,created_at").eq("owner_id",o).order("created_at",{ascending:false}).limit(50),
+  supabase.from("gfk_suppression_list").select("id,phone_e164,reason,created_at").eq("owner_id",o).order("created_at",{ascending:false}).limit(50),
+  supabase.from("gfk_inbound_messages").select("id,from_phone,profile_name,body,is_opt_out,received_at").eq("owner_id",o).order("received_at",{ascending:false}).limit(50),
+ ]);
+ const err=camps.error||conts.error||supp.error||inb.error;
+ if(err)return res.status(500).json({error:err.message});
+ const ev:{id:string;at:string;kind:string;title:string;detail:string}[]=[];
+ for(const c of camps.data??[])ev.push({id:"c"+c.id,at:c.created_at,kind:"campaign",title:`Campaign “${c.name}” created`,detail:`${c.template_name} · ${c.recipient_count??0} recipients · now ${c.status}`});
+ for(const c of conts.data??[])ev.push({id:"k"+c.id,at:c.created_at,kind:"contact",title:`Contact added: ${c.display_name||c.phone_e164}`,detail:c.consent_source?`Consent: ${c.consent_source}`:"No consent source recorded"});
+ for(const c of supp.data??[])ev.push({id:"s"+c.id,at:c.created_at,kind:"suppression",title:`Number blocked: +${c.phone_e164}`,detail:`Reason: ${c.reason}`});
+ for(const m of inb.data??[])ev.push({id:"i"+m.id,at:m.received_at,kind:m.is_opt_out?"optout":"reply",title:m.is_opt_out?`Opt-out request from +${m.from_phone}`:`Reply from ${m.profile_name||"+"+m.from_phone}`,detail:m.body.slice(0,120)});
+ ev.sort((a,b)=>b.at.localeCompare(a.at));
+ res.json({data:ev.slice(0,150)});
+});
+app.get("/api/media",auth,async(req:AuthRequest,res)=>{
+ const {data,error}=await supabase.from("gfk_campaigns").select("name,media_url,media_type,created_at").eq("owner_id",req.ownerId!).not("media_url","is",null).order("created_at",{ascending:false}).limit(200);
+ if(error)return res.status(500).json({error:error.message});
+ const seen=new Map<string,{url:string;type:string;uses:number;last_used:string;campaigns:string[]}>();
+ for(const r of data??[]){const m=seen.get(r.media_url);if(m){m.uses++;if(m.campaigns.length<3)m.campaigns.push(r.name);}else seen.set(r.media_url,{url:r.media_url,type:r.media_type??"image",uses:1,last_used:r.created_at,campaigns:[r.name]});}
+ res.json({data:[...seen.values()]});
+});
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const page=Math.max(0,Number(req.query.page??0)),limit=Math.min(100,Math.max(1,Number(req.query.limit??50)));
  const {data,error,count}=await supabase.from("gfk_contacts").select("*",{count:"exact"}).eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).range(page*limit,page*limit+limit-1);
