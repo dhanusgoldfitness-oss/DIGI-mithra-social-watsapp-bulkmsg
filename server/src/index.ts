@@ -29,7 +29,7 @@ async function auth(req:AuthRequest,res:Response,next:NextFunction){
  req.ownerId=data.user.id;next();
 }
 const phone=(v:unknown)=>String(v??"").replace(/[\s()-]/g,"");
-const contactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(8).max(20),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.boolean(),consent_source:z.string().max(200).optional().default("")});
+const contactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(8).max(20),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.boolean(),consent_source:z.string().trim().min(3).max(200),consent_at:z.string().datetime()});
 app.get("/health",(_req,res)=>res.json({ok:true,service:"gfk-whatsapp-sender-api",mode:"isolated"}));
 app.get("/api/me",auth,(req:AuthRequest,res)=>res.json({owner_id:req.ownerId,role:"owner"}));
 app.get("/api/contacts",auth,async(req:AuthRequest,res)=>{
@@ -42,10 +42,10 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
  let rows:any[]=[];try{const wb=XLSX.read(req.file.buffer,{type:"buffer"});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});}catch{return res.status(400).json({error:"Could not read spreadsheet"});}
  const valid:any[]=[],invalid:any[]=[];
  for(const [i,row] of rows.entries()){
-  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??"")});
+  const parsed=contactSchema.safeParse({name:row.name??row.Name??"",phone:phone(row.phone??row.Phone??row.mobile??row.Mobile),language:String(row.language??row.Language??"en").toLowerCase().startsWith("kn")?"kn":"en",opt_in:["yes","true","1","opted-in"].includes(String(row.opt_in??row.consent??row.Consent??"").toLowerCase()),consent_source:String(row.consent_source??row["Consent Source"]??""),consent_at:new Date(row.consent_at??row["Consent Date"]??"").toISOString()});
   if(!parsed.success){invalid.push({row:i+2,reason:"Invalid fields"});continue;}
   if(!parsed.data.opt_in){invalid.push({row:i+2,reason:"No verified WhatsApp opt-in"});continue;}
-  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:new Date().toISOString()});
+  valid.push({owner_id:req.ownerId,display_name:parsed.data.name,phone_e164:parsed.data.phone,language:parsed.data.language,whatsapp_opt_in:true,consent_source:parsed.data.consent_source,consent_at:parsed.data.consent_at});
  }
  let inserted=0,duplicates=0;
  for(let i=0;i<valid.length;i+=250){const batch=valid.slice(i,i+250);const {data,error}=await supabase.from("gfk_contacts").upsert(batch,{onConflict:"owner_id,phone_e164",ignoreDuplicates:true}).select("id");if(error)return res.status(500).json({error:error.message});inserted+=(data??[]).length;duplicates+=batch.length-(data??[]).length;}
@@ -66,8 +66,8 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  const {data:campaign,error}=await supabase.from("gfk_campaigns").select("*").eq("id",req.params.id).eq("owner_id",req.ownerId!).single();
  if(error||!campaign)return res.status(404).json({error:"Campaign not found"});
  if(campaign.status!=="draft")return res.status(409).json({error:"Only draft campaigns can be prepared"});
- const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).limit(10000);
- if(ce)return res.status(500).json({error:ce.message});if(!contacts?.length)return res.status(400).json({error:"No eligible opted-in contacts"});
+ const contactIds=req.body?.contact_ids;\n if(!Array.isArray(contactIds)||contactIds.length<1||contactIds.length>10000||contactIds.some((id:unknown)=>typeof id!=="string"))return res.status(400).json({error:"Provide 1 to 10,000 explicitly selected contact_ids"});\n const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).in("id",contactIds);
+ if(ce)return res.status(500).json({error:ce.message});if(!contacts?.length)return res.status(400).json({error:"No eligible opted-in contacts"});if(contacts.length!==new Set(contactIds).size)return res.status(400).json({error:"Some selected contacts are invalid, duplicated, opted out or not opted in"});
  const recipients=contacts.map(c=>({owner_id:req.ownerId,campaign_id:campaign.id,contact_id:c.id,status:"queued"}));
  for(let i=0;i<recipients.length;i+=500){const {error}=await supabase.from("gfk_campaign_recipients").insert(recipients.slice(i,i+500));if(error)return res.status(500).json({error:error.message});}
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
