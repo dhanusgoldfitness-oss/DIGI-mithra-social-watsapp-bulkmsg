@@ -1,3 +1,4 @@
+import {isKnownStatus,overwritable,statusError} from "./status.js";
 import "dotenv/config";
 import express,{Request,Response,NextFunction} from "express";
 import helmet from "helmet";
@@ -141,7 +142,10 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
   const value=change.value??{};
   for(const status of value.statuses??[]){
    await supabase.from("gfk_webhook_events").upsert({provider_message_id:status.id,event_type:status.status,event_timestamp:String(status.timestamp??""),payload:status},{onConflict:"provider_message_id,event_type,event_timestamp",ignoreDuplicates:true});
-   await supabase.from("gfk_campaign_recipients").update({status:status.status,updated_at:new Date().toISOString()}).eq("provider_message_id",status.id);
+   if(isKnownStatus(status.status)){
+    const err=statusError(status);
+    await supabase.from("gfk_campaign_recipients").update({status:status.status,...(status.status==="failed"?{error_code:err.code,error_message:err.message}:{}),updated_at:new Date().toISOString()}).eq("provider_message_id",status.id).in("status",overwritable(status.status));
+   }
   }
   for(const message of value.messages??[]){
    const command=String(message.text?.body??"").trim().toUpperCase();
