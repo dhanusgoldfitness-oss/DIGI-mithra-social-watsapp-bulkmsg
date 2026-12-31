@@ -9,6 +9,7 @@ import * as XLSX from "xlsx";
 import {Queue} from "bullmq";
 import IORedis from "ioredis";
 import {z} from "zod";
+import "./worker.js";
 
 const required=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_VERIFY_TOKEN","WHATSAPP_APP_SECRET","REDIS_URL","OWNER_USER_ID"];
 for(const key of required) if(!process.env[key]) console.warn(`Missing environment variable: ${key}`);
@@ -100,7 +101,7 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
    if(["STOP","UNSUBSCRIBE","CANCEL","END","QUIT"].includes(command)){
     const waId=String(message.from??"");
     if(waId){
-     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).eq("phone_e164",waId);
+     await supabase.from("gfk_contacts").update({whatsapp_opt_in:false,opted_out_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("owner_id",process.env.OWNER_USER_ID!).eq("phone_e164",waId.startsWith("+")?waId:"+"+waId);
      await supabase.from("gfk_suppression_list").upsert({owner_id:process.env.OWNER_USER_ID!,phone_e164:waId,reason:"inbound_"+command.toLowerCase()},{onConflict:"owner_id,phone_e164"});
     }
    }
