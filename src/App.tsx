@@ -117,7 +117,7 @@ function Home({email}:{email:string}) {
           {group.items.map(item=>{const Icon=item.icon;const selected=tab===item.id||(item.id==="campaigns"&&tab==="new");return <button key={item.id} className={"nav-item"+(selected?" active":"")+(item.ready?"":" soon")} onClick={()=>{setTab(item.id);setMenu(false);}} title={item.ready?item.label:item.label+" (planned)"} aria-label={item.label} aria-current={selected?"page":undefined}><Icon size={18} strokeWidth={selected?2.3:1.8}/><span className="nav-label">{item.label}</span>{!item.ready&&<span className="nav-soon">Soon</span>}</button>;})}
         </section>)}
       </nav>
-      <div className="sidebar-bottom"><InstallApp/><div className="sidebar-status"><span className="status-orb"/><span>{DEMO?"Demo workspace":"Secure owner workspace"}</span></div></div>
+      <div className="sidebar-bottom"><InstallApp/><div className="sidebar-status"><span className="status-orb"/><span>{DEMO?"Demo workspace":"Secure owner workspace"}</span></div>{!DEMO&&<button className="btn sec signout" onClick={()=>supabase!.auth.signOut()}><LogOut size={15}/>Sign out</button>}</div>
     </aside>
     <div className="app-main">
       <header className="topbar">

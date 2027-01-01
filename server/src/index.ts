@@ -116,7 +116,7 @@ app.get("/api/system",auth,async(req:AuthRequest,res)=>{
  try{await redis.ping();out.redis={ok:true,ms:Date.now()-t1};}catch(e:any){out.redis={ok:false,error:e.message};}
  try{out.queue={ok:true,counts:await queue.getJobCounts("waiting","active","delayed","failed","completed")};}catch(e:any){out.queue={ok:false,error:e.message};}
  try{const ws=await queue.getWorkers();out.worker={ok:ws.length>0,count:ws.length};}catch(e:any){out.worker={ok:null,error:"Could not read workers"};}
- try{const {data}=await supabase.from("gfk_webhook_events").select("event_type,received_at").order("received_at",{ascending:false}).limit(1);out.last_webhook=data?.[0]??null;}catch{out.last_webhook=null;}
+ try{const [{data:ev},{data:inb}]=await Promise.all([supabase.from("gfk_webhook_events").select("event_type,received_at").order("received_at",{ascending:false}).limit(1),supabase.from("gfk_inbound_messages").select("received_at").eq("owner_id",req.ownerId!).order("received_at",{ascending:false}).limit(1)]);const a=ev?.[0]??null,b=inb?.[0]?{event_type:"reply",received_at:inb[0].received_at}:null;out.last_webhook=a&&b?(a.received_at>=b.received_at?a:b):(a??b);}catch{out.last_webhook=null;}
  res.json(out);
 });
 app.get("/api/inbound",auth,async(req:AuthRequest,res)=>{

@@ -266,7 +266,7 @@ export function HealthPage() {
       <Row label="Redis" ok={s.redis.ok} detail={s.redis.ok ? `${s.redis.ms} ms` : s.redis.error} />
       <Row label="Queue" ok={s.queue.ok} detail={s.queue.ok ? "Connected" : s.queue.error} />
       <Row label="Sending worker" ok={s.worker.ok} detail={s.worker.ok === null ? "Could not tell" : s.worker.ok ? `${s.worker.count} running` : "Not running. Campaigns will wait."} />
-      <Row label="Last webhook" ok={s.last_webhook ? true : null} detail={s.last_webhook ? when2(s.last_webhook.received_at) : "None yet"} /></div>
+      <Row label="Last webhook" ok={s.last_webhook ? true : null} detail={s.last_webhook ? when2(s.last_webhook.received_at) : "None yet (normal in dry-run until a message is sent or a saved contact replies)"} /></div>
       {s.queue.counts && <div className="stats">{Object.entries(s.queue.counts).slice(0, 4).map(([k, v]) => <Stat key={k} label={k} value={fmt(v)} />)}</div>}
       <p className="hint">Checked {when2(s.checked_at)} · refreshes every 15 seconds</p></>}</>;
 }

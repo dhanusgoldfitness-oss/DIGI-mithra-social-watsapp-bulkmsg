@@ -187,3 +187,4 @@ body{background:#f4f6f3}
 @media(max-width:520px){.topbar{height:60px}.app-body{min-height:calc(100vh - 60px)}.sidebar{top:60px}.brand-copy b{font-size:11px}.brand-copy b span{display:none}.brand-copy small{font-size:8px}.brand-mark{width:34px;height:34px}.connection-pill{font-size:0;padding:8px}.connection-dot{width:8px;height:8px}.page-heading h1,.module-heading h1{font-size:23px}.module-grid{grid-template-columns:1fr}.stats{gap:9px}.app-frame .stat{padding:13px}.app-frame .stat b{font-size:25px}}
 
 .legal-links{margin-top:16px;font-size:13px;color:#8795a5}.legal-links a{color:#7cc4ff}
+.signout{margin-top:8px;width:100%;justify-content:center}
