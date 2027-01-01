@@ -57,12 +57,14 @@ app.get("/api/templates",auth,async(_req:AuthRequest,res)=>{
  }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
 });
 /** Numbers on the WhatsApp Business account the owner can send from. The default comes from the server settings. */
-async function listSenders():Promise<{id:string;display:string;name:string|null;quality:string|null;verified:boolean}[]|null>{
+/** TIER_250 / TIER_1K / TIER_10K / TIER_100K / TIER_UNLIMITED -> people per rolling 24 hours (null = unknown or unlimited). */
+const tierLimit=(t:unknown):number|null=>{const m=/^TIER_(\d+)(K)?$/.exec(String(t??""));return m?Number(m[1])*(m[2]?1000:1):null;};
+async function listSenders():Promise<{id:string;display:string;name:string|null;quality:string|null;verified:boolean;daily_limit:number|null}[]|null>{
  const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,token=process.env.WHATSAPP_ACCESS_TOKEN;
  if(!wabaId||!token)return null;
- const r=await fetch(`https://graph.facebook.com/${process.env.META_GRAPH_VERSION??"v23.0"}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status&limit=50`,{headers:{authorization:`Bearer ${token}`}});
+ const r=await fetch(`https://graph.facebook.com/${process.env.META_GRAPH_VERSION??"v23.0"}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,messaging_limit_tier&limit=50`,{headers:{authorization:`Bearer ${token}`}});
  const j:any=await r.json();if(!r.ok)throw new Error(j?.error?.message??"WhatsApp error");
- return (j.data??[]).map((n:any)=>({id:String(n.id),display:n.display_phone_number,name:n.verified_name??null,quality:n.quality_rating??null,verified:n.code_verification_status==="VERIFIED"}));
+ return (j.data??[]).map((n:any)=>({id:String(n.id),display:n.display_phone_number,name:n.verified_name??null,quality:n.quality_rating??null,verified:n.code_verification_status==="VERIFIED",daily_limit:tierLimit(n.messaging_limit_tier)}));
 }
 /** Returns the id to store, or null for the default number. Throws a message if the number is not on this account. */
 async function resolveSender(id:string|undefined):Promise<string|null>{

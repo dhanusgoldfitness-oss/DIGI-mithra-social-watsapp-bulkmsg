@@ -3,7 +3,7 @@ import { Check, CheckCheck, Image as ImageIcon, Plus, Trash2, X } from "lucide-r
 import { api, type Contact, type Label, type NewCampaign, type ParamSpec, type TemplateInfo } from "./api";
 import { Chip, Err, fmt } from "./ui";
 import { consentKey } from "./Contacts";
-import SenderPicker from "./Sender";
+import SenderPicker, { LimitNotice } from "./Sender";
 
 export default function Composer({ onDone, initialName = "", initialIds = [] }: { onDone: () => void; initialName?: string; initialIds?: string[] }) {
   const [name, setName] = useState(initialName); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
@@ -92,11 +92,13 @@ export default function Composer({ onDone, initialName = "", initialIds = [] }: 
         <span className="hint" style={{ textAlign: "center", marginTop: "auto" }}>Preview uses the name “Ravi” for contact-name parameters</span></div></aside>
     </div>
     <Err msg={err} />
+    <LimitNotice sender={sender} count={sel.size} />
     <div className="confirmbar"><div><b>{fmt(sel.size)} selected</b><div className="hint">{fmt(contacts.length - eligible.length)} loaded contacts excluded (opted out or no consent)</div></div>
       <div className="row">{createdId && <span className="hint">Draft saved; prepare was not completed</span>}<button className="btn" disabled={!valid || busy} onClick={() => setConfirm(true)}><Check size={18} />Prepare campaign</button></div></div>
     {confirm && <div className="modalback" onClick={() => !busy && setConfirm(false)}><div className="card modal" role="dialog" aria-label="Confirm campaign" onClick={e => e.stopPropagation()}>
       <div className="row" style={{ justifyContent: "space-between" }}><h2>Send to {fmt(sel.size)} contacts?</h2><button className="iconbtn" onClick={() => setConfirm(false)} aria-label="Close"><X size={20} /></button></div>
       <p>Template <b className="phone">{tpl}</b> ({langCode}) will be sent {when ? `on ${new Date(when).toLocaleString("en-IN")}` : "right away"}. Messages already sent cannot be recalled. You can pause the campaign while it runs.</p>
+      <LimitNotice sender={sender} count={sel.size} />
       <Err msg={err} />
       <div className="row"><button className="btn" disabled={busy} onClick={submit}>{busy ? "Preparing…" : "Yes, prepare and queue"}</button><button className="btn sec" disabled={busy} onClick={() => setConfirm(false)}>Go back</button></div></div></div>}
   </>;
