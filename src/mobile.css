@@ -48,3 +48,11 @@ html,body{max-width:100%}
   .page-heading select.input{flex:1;min-width:0;width:auto!important}
   td .btn,td .btn.sec{padding:7px 10px;font-size:13px}
 }
+
+/* Install app button */
+.install-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:10px;padding:10px 12px;border-radius:10px;border:1px solid #c99a1e;background:linear-gradient(145deg,#f2c94c,#c99a1e);color:#172016;font-weight:800;font-size:13px;cursor:pointer}
+.install-btn:hover{filter:brightness(1.06)}
+.install-help{position:relative;margin-bottom:10px;padding:12px 34px 12px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);font-size:12.5px;line-height:1.5}
+.install-help ol{margin:6px 0 0 16px;padding:0}
+.install-x{position:absolute;top:6px;right:6px;background:none;border:0;color:var(--ink);opacity:.7;cursor:pointer;padding:4px}
+@media (display-mode: standalone){body{overscroll-behavior-y:none}}
