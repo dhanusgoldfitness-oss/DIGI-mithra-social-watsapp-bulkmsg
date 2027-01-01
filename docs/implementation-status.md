@@ -2,7 +2,7 @@
 
 ## Confirmed decisions
 - Sender selected: +91 91644 40303 (Meta phone-number ID must be configured as a server secret).
-- New dedicated Supabase project; do not use DGF Command production.
+- Dedicated Supabase project: `gfk-whatsapp-sender`; do not use DGF Command production.
 - Owner-only application.
 - Completely separate from existing Gold Fitness automation.
 - Initial contact capacity target: 10,000 contacts.
@@ -10,22 +10,50 @@
 - Indian timezone: Asia/Kolkata.
 
 ## Source implementation
-- React dashboard starter in `src/`.
-- Express API starter in `server/src/`.
-- Queue worker starter in `server/src/worker.ts`.
-- Initial isolated database migration in `supabase/migrations/`.
+- React dashboard in `src/`.
+- Express API in `server/src/`.
+- Queue worker in `server/src/worker.ts`.
+- Isolated database migrations in `supabase/migrations/`.
 - Android implementation specification in `mobile/README.md`.
 
-## WhatsApp account checks\n- Selected sender +91 91644 40303 is registered and approved.\n- A payment method is on file for the selected sender's messaging account.\n- The separate Meta app `Gold_Fitness_Kengeri` already has an app-level callback and WhatsApp fields configured, but it is not published.\n- The selected sender's WhatsApp account is not yet subscribed to `Gold_Fitness_Kengeri`; it is currently subscribed to the existing `Gold-fitness-Automation` app. Do not change routing until the new API webhook URL is deployed and verified.\n- A dedicated Meta System User token still needs to be generated and stored as a Render secret.\n\n## Required before deployment
-1. Owner selects the Supabase organization; project creation is not yet authorized by organization choice.
-2. Configure the Meta system-user token, selected phone-number ID, webhook verify token and app secret as Render secrets.
-3. Add a payment method to the selected WhatsApp billing account.
-4. Confirm template names, locale codes, components and approval state against Meta template inventory.
-5. Complete server hardening: webhook-to-recipient reconciliation, scheduled dispatch worker tests, idempotent retries, inbound opt-out handling, rate-limit policy, audit logging, and automated test suite.
-6. Add Supabase Auth login UI and connect the web frontend to the API.
-7. Build Android source and connect to the same API.
-8. Deploy isolated API and worker services only after credentials and database are configured.
+## Live deployment verified — 2027-01-01
+- Render API service: `gfk-whatsapp-sender-api`, branch `feature/gfk-owner-platform`, deployed successfully.
+- Render web service: `gfk-whatsapp-sender-web`, branch `feature/gfk-owner-platform`, deployed successfully.
+- Public API health endpoint returned `{"ok":true,"service":"gfk-whatsapp-sender-api","mode":"isolated"}`.
+- Web app serves the owner sign-in screen.
+- API logs confirm the delivery worker starts and the API listens successfully.
+- Dedicated Render Key Value instance `gfk-whatsapp-sender-redis` is available in Singapore.
+- Required environment-variable names are present on the API and web services. Secret values were not read or exposed; authenticated system-status validation remains required.
+- The Supabase project is active in Mumbai (`ap-south-1`).
+
+## Database and security validation — 2027-01-01
+- Dedicated project contains GFK-prefixed tables with RLS enabled.
+- Existing data was preserved; no member rows were changed or deleted during this validation.
+- Applied and committed migration `010_owner_scope_policies_and_indexes.sql`.
+- Added owner-scoped RLS for contact-label relationships and automation-run reads.
+- Updated owner read policies to use scalar `(select auth.uid())` calls.
+- Added indexes for the foreign-key join paths reported by the performance advisor.
+- Re-ran Supabase advisors: no remaining RLS-enabled-without-policy findings and no health findings.
+- Remaining security warning: leaked-password protection is disabled in Supabase Auth. Enable it in the Auth password security settings.
+
+## WhatsApp account checks
+- Selected sender +91 91644 40303 is registered and approved.
+- A payment method is on file for the selected sender's messaging account.
+- The separate Meta app `Gold_Fitness_Kengeri` has an app-level callback and WhatsApp fields configured, but it is not published.
+- The selected sender's WhatsApp account is not yet subscribed to `Gold_Fitness_Kengeri`; it is currently subscribed to the existing `Gold-fitness-Automation` app. Do not change routing until the new API webhook URL is deployed and verified.
+- A dedicated Meta System User token must remain stored as a Render secret.
+
+## Remaining before controlled live pilot
+1. Owner signs in to the live web app and verifies the dashboard/system status.
+2. Verify secret values and configuration through the authenticated system-status screen without exposing them in chat or source control.
+3. Confirm Meta template names, locale codes, components and approval state against the live Meta template inventory.
+4. Deploy and verify the new Meta webhook subscription before changing sender routing from the existing automation app.
+5. Complete end-to-end test of inbound STOP/UNSUBSCRIBE handling, consent suppression, queue retry behavior, status webhooks and owner audit logs.
+6. Keep live sending disabled until the owner confirms the pilot audience and message content.
+7. Build and validate the Android companion.
 
 ## Safety
-No bulk campaign is sent by this starter. It must remain in staging until owner consent, template approval, billing and sender configuration are verified.
-\n## Repository visibility\nThe current GitHub repository is public. No secrets have been committed. Before production, make the repository private or move the code to a private repository; owner-only application authentication is still required regardless of repository visibility.\n
+No bulk campaign was sent as part of the deployment or database security work. Keep production sending behind owner confirmation and consent/template validation.
+
+## Repository visibility
+The GitHub repository is public. No secrets have been committed. Before production, make the repository private or move the code to a private repository; owner-only application authentication is still required regardless of repository visibility.
