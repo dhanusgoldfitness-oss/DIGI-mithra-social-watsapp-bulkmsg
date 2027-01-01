@@ -134,6 +134,28 @@ app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
  if(error)return res.status(error.code==="23505"?409:500).json({error:error.code==="23505"?"This number is already in your contacts":error.message});
  res.status(201).json(data);
 });
+const optText=(max:number)=>z.union([z.string().trim().max(max),z.null()]).optional();
+const optDate=z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/),z.literal(""),z.null()]).optional();
+const optMoney=z.union([z.number().min(0).max(10000000),z.null()]).optional();
+/* Edit a contact's details. The phone number and consent cannot be changed here; opting someone out can. */
+app.post("/api/contacts/update",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({id:z.string().uuid(),display_name:optText(120),language:z.enum(["en","kn"]).optional(),gym_member_id:optText(40),plan_name:optText(120),plan_amount:optMoney,paid_amount:optMoney,pending_amount:optMoney,purchase_date:optDate,birth_date:optDate,membership_expires_on:optDate,opt_out:z.literal(true).optional()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Check the fields (dates as YYYY-MM-DD, amounts as numbers)",details:p.error.flatten()});
+ const {id,opt_out,...f}=p.data;
+ const patch:Record<string,unknown>={};
+ for(const [k,v] of Object.entries(f)){if(v===undefined)continue;patch[k]=(v===""||v===null)?null:v;}
+ if("display_name" in patch&&patch.display_name===null)patch.display_name="";
+ const {data:cur,error:ge}=await supabase.from("gfk_contacts").select("id,phone_e164").eq("owner_id",req.ownerId!).eq("id",id).maybeSingle();
+ if(ge)return res.status(500).json({error:ge.message});if(!cur)return res.status(404).json({error:"Contact not found"});
+ if(opt_out){
+  patch.whatsapp_opt_in=false;patch.opted_out_at=new Date().toISOString();
+  await supabase.from("gfk_suppression_list").upsert({owner_id:req.ownerId!,phone_e164:String(cur.phone_e164).replace(/^\+/,""),reason:"owner_marked_opt_out"},{onConflict:"owner_id,phone_e164"});
+ }
+ if(!Object.keys(patch).length)return res.status(400).json({error:"Nothing to change"});
+ patch.updated_at=new Date().toISOString();
+ const {data,error}=await supabase.from("gfk_contacts").update(patch).eq("owner_id",req.ownerId!).eq("id",id).select("*").single();
+ if(error)return res.status(500).json({error:error.message});res.json(data);
+});
 app.post("/api/contacts/delete",auth,async(req:AuthRequest,res)=>{
  const p=z.object({ids:z.array(z.string().uuid()).min(1).max(500)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Choose 1 to 500 contacts"});
