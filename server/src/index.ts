@@ -56,6 +56,26 @@ app.get("/api/templates",auth,async(_req:AuthRequest,res)=>{
   res.json(parseTemplates(all).map(t=>({...t,unsupported:unsupportedReason(t)})));
  }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
 });
+/** Numbers on the WhatsApp Business account the owner can send from. The default comes from the server settings. */
+async function listSenders():Promise<{id:string;display:string;name:string|null;quality:string|null;verified:boolean}[]|null>{
+ const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,token=process.env.WHATSAPP_ACCESS_TOKEN;
+ if(!wabaId||!token)return null;
+ const r=await fetch(`https://graph.facebook.com/${process.env.META_GRAPH_VERSION??"v23.0"}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status&limit=50`,{headers:{authorization:`Bearer ${token}`}});
+ const j:any=await r.json();if(!r.ok)throw new Error(j?.error?.message??"WhatsApp error");
+ return (j.data??[]).map((n:any)=>({id:String(n.id),display:n.display_phone_number,name:n.verified_name??null,quality:n.quality_rating??null,verified:n.code_verification_status==="VERIFIED"}));
+}
+/** Returns the id to store, or null for the default number. Throws a message if the number is not on this account. */
+async function resolveSender(id:string|undefined):Promise<string|null>{
+ const def=process.env.WHATSAPP_PHONE_NUMBER_ID;
+ if(!id||id===def)return null;
+ if(process.env.DRY_RUN!=="true"||process.env.WHATSAPP_BUSINESS_ACCOUNT_ID){const list=await listSenders();if(!list?.some(n=>n.id===id))throw new Error("That WhatsApp number is not on your business account");}
+ return id;
+}
+app.get("/api/senders",auth,async(_req:AuthRequest,res)=>{
+ const def=process.env.WHATSAPP_PHONE_NUMBER_ID??null;
+ try{const list=await listSenders();res.json({default_id:def,data:list??[]});}
+ catch(e:any){res.status(502).json({error:"Could not load your WhatsApp numbers",detail:e.message});}
+});
 const addContactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(5).max(30),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.literal(true,{error:"Opt-in must be confirmed"}),consent_source:z.string().trim().min(3).max(200),gym_member_id:z.string().trim().max(40).optional(),plan_name:z.string().trim().max(120).optional()});
 app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const p=addContactSchema.safeParse(req.body);
@@ -228,7 +248,7 @@ app.post("/api/contacts/dates",auth,async(req:AuthRequest,res)=>{
 
 /* ---------- automation rules (sending is off unless AUTOMATION_ENABLED=true) ---------- */
 const MAX_AUTO_RECIPIENTS=200;
-const ruleBody=z.object({name:z.string().trim().min(3).max(80),kind:z.enum(["birthday","renewal"]),template_name:z.string().trim().min(1),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),language:z.enum(["en","kn"]),audience:z.enum(["language","all"]).default("language"),days_before:z.number().int().min(0).max(60).default(0),
+const ruleBody=z.object({name:z.string().trim().min(3).max(80),kind:z.enum(["birthday","renewal"]),template_name:z.string().trim().min(1),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),language:z.enum(["en","kn"]),audience:z.enum(["language","all"]).default("language"),days_before:z.number().int().min(0).max(60).default(0),sender_phone_number_id:z.string().regex(/^\d{5,30}$/).optional(),
  template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).default([])});
 async function contactsForRules(ownerId:string){return allRows<ContactDates>((f,t)=>supabase.from("gfk_contacts").select("id,language,whatsapp_opt_in,opted_out_at,birth_date,membership_expires_on").eq("owner_id",ownerId).eq("whatsapp_opt_in",true).is("opted_out_at",null).order("id").range(f,t));}
 app.get("/api/automation",auth,async(req:AuthRequest,res)=>{
@@ -239,8 +259,9 @@ app.get("/api/automation",auth,async(req:AuthRequest,res)=>{
 app.post("/api/automation",auth,async(req:AuthRequest,res)=>{
  const p=ruleBody.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Check the rule fields",details:p.error.flatten()});
  /* The audience column only exists once migration 008 has run; the default needs no column, so older rules keep working either way. */
- const {audience,...rest}=p.data;
- const {data,error}=await supabase.from("gfk_automation_rules").insert({...rest,...(audience==="all"?{audience}:{}),owner_id:req.ownerId,enabled:false}).select().single();
+ const {audience,sender_phone_number_id,...rest}=p.data;
+ let sender:string|null;try{sender=await resolveSender(sender_phone_number_id);}catch(e:any){return res.status(400).json({error:e.message});}
+ const {data,error}=await supabase.from("gfk_automation_rules").insert({...rest,...(audience==="all"?{audience}:{}),...(sender?{sender_phone_number_id:sender}:{}),owner_id:req.ownerId,enabled:false}).select().single();
  if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
 });
 app.post("/api/automation/toggle",auth,async(req:AuthRequest,res)=>{
@@ -282,7 +303,7 @@ async function runAutomation(now=new Date()){
     if(ce)throw new Error(ce.message);
     const ids=(claimed??[]).map(c=>c.contact_id);
     if(ids.length){
-     const {data:camp,error:ie}=await supabase.from("gfk_campaigns").insert({owner_id:ownerId,name:`Auto: ${rule.name} ${today}`,template_name:rule.template_name,language:rule.language,category:"MARKETING",template_language_code:rule.template_language_code,template_params:rule.template_params,status:"draft"}).select().single();
+     const {data:camp,error:ie}=await supabase.from("gfk_campaigns").insert({owner_id:ownerId,name:`Auto: ${rule.name} ${today}`,template_name:rule.template_name,language:rule.language,category:"MARKETING",template_language_code:rule.template_language_code,template_params:rule.template_params,...(rule.sender_phone_number_id?{sender_phone_number_id:rule.sender_phone_number_id}:{}),status:"draft"}).select().single();
      if(ie||!camp)throw new Error(ie?.message??"Could not create campaign");
      const {error:re}=await supabase.from("gfk_campaign_recipients").insert(ids.map(id=>({owner_id:ownerId,campaign_id:camp.id,contact_id:id,status:"queued"})));
      if(re)throw new Error("Could not add recipients: "+re.message);
@@ -345,7 +366,7 @@ app.post("/api/contacts/import",auth,upload.single("file"),async(req:AuthRequest
  res.json({rows:rows.length,inserted,duplicates,details_updated:detailsUpdated,details_errors:detailErrors,invalid:invalid.length,no_consent:noConsent.length,invalid_rows:invalid.slice(0,100),no_consent_rows:noConsent.slice(0,100),note:"Rows without verified opt-in were excluded."});
 });
 app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
- const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),media_type:z.enum(["image","video","document"]).optional(),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).optional().default([])});
+ const schema=z.object({name:z.string().min(3).max(120),template_name:z.string().min(1),language:z.enum(["en","kn"]),category:z.enum(["MARKETING","UTILITY"]),media_url:z.string().url().optional(),scheduled_at:z.string().datetime().optional(),media_type:z.enum(["image","video","document"]).optional(),template_language_code:z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),sender_phone_number_id:z.string().regex(/^\d{5,30}$/).optional(),template_params:z.array(z.discriminatedUnion("source",[z.object({source:z.literal("contact_name"),fallback:z.string().trim().max(60).optional()}),z.object({source:z.literal("static"),value:z.string().trim().min(1).max(1024)})])).max(10).optional().default([])});
  const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"Invalid campaign fields",details:parsed.error.flatten()});
  if(parsed.data.media_url&&!parsed.data.media_type)return res.status(400).json({error:"media_type is required with media_url"});
  const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
@@ -366,7 +387,8 @@ app.post("/api/campaigns",auth,async(req:AuthRequest,res)=>{
   }catch(e:any){return res.status(502).json({error:"Could not verify template with WhatsApp",detail:e?.message});}
  }
  const body=req.body;
- const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,media_type:parsed.data.media_type??null,template_language_code:parsed.data.template_language_code??null,template_params:parsed.data.template_params,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
+ let sender:string|null;try{sender=await resolveSender(parsed.data.sender_phone_number_id);}catch(e:any){return res.status(400).json({error:e.message});}
+ const {data,error}=await supabase.from("gfk_campaigns").insert({owner_id:req.ownerId,...(sender?{sender_phone_number_id:sender}:{}),name:body.name,template_name:body.template_name,language:body.language,category:body.category,media_url:body.media_url??null,media_type:parsed.data.media_type??null,template_language_code:parsed.data.template_language_code??null,template_params:parsed.data.template_params,scheduled_at:body.scheduled_at??null,status:"draft"}).select().single();
  if(error)return res.status(500).json({error:error.message});res.status(201).json(data);
 });
 app.get("/api/campaigns",auth,async(req:AuthRequest,res)=>{

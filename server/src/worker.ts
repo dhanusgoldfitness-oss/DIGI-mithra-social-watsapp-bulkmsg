@@ -60,11 +60,12 @@ const worker=new Worker("gfk-whatsapp-delivery",async job=>{
     const {data:contact}=await db.from("gfk_contacts").select("phone_e164,display_name,language,whatsapp_opt_in,opted_out_at").eq("id",recipient.contact_id).single();
     const {data:suppressed}=contact?await db.from("gfk_suppression_list").select("id").eq("owner_id",ownerId).in("phone_e164",[contact.phone_e164,contact.phone_e164.replace(/^\+/,""),"+"+contact.phone_e164.replace(/^\+/,"")]).limit(1):{data:null};
     if(!contact?.whatsapp_opt_in||contact.opted_out_at||suppressed?.length){await setRecipient(recipient.id,{status:"suppressed"});continue;}
+    const sender:string=(campaign as any).sender_phone_number_id||phoneId;
     const components=buildComponents((campaign.template_params??[]) as ParamSpec[],contact,campaign.media_url?{url:campaign.media_url,type:campaign.media_type??"image"}:null);
     if(!Array.isArray(components)){await setRecipient(recipient.id,{status:"failed",error_code:"PARAM_INVALID",error_message:components.error});continue;}
     if(dryRun){await setRecipient(recipient.id,{status:"accepted",provider_message_id:`dry-run-${recipient.id}`});continue;}
     const payload={messaging_product:"whatsapp",to:contact.phone_e164,type:"template",template:{name:campaign.template_name,language:{code:metaLanguageCode(campaign)},components}};
-    const result=await sendWithRetry({fetchFn:fetch as any,sleep},`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify(payload)});
+    const result=await sendWithRetry({fetchFn:fetch as any,sleep},`https://graph.facebook.com/${graphVersion}/${sender}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify(payload)});
     if(result.ok)await setRecipient(recipient.id,{status:"accepted",provider_message_id:result.messageId});
     else await setRecipient(recipient.id,{status:"failed",error_code:result.code,error_message:`${result.message} (after ${result.attempts} attempt${result.attempts===1?"":"s"})`});
     await sleep(1000/perSecond);

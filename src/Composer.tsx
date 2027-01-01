@@ -3,11 +3,12 @@ import { Check, CheckCheck, Image as ImageIcon, Plus, Trash2, X } from "lucide-r
 import { api, type Contact, type Label, type NewCampaign, type ParamSpec, type TemplateInfo } from "./api";
 import { Chip, Err, fmt } from "./ui";
 import { consentKey } from "./Contacts";
+import SenderPicker from "./Sender";
 
 export default function Composer({ onDone, initialName = "", initialIds = [] }: { onDone: () => void; initialName?: string; initialIds?: string[] }) {
   const [name, setName] = useState(initialName); const [tpl, setTpl] = useState(""); const [langCode, setLangCode] = useState("en_US"); const [category, setCategory] = useState<"MARKETING" | "UTILITY">("MARKETING");
   const [body, setBody] = useState(""); const [params, setParams] = useState<ParamSpec[]>([]);
-  const [mediaUrl, setMediaUrl] = useState(""); const [mediaType, setMediaType] = useState("image"); const [when, setWhen] = useState("");
+  const [mediaUrl, setMediaUrl] = useState(""); const [mediaType, setMediaType] = useState("image"); const [when, setWhen] = useState(""); const [sender, setSender] = useState("");
   const [tpls, setTpls] = useState<TemplateInfo[]>([]); const [tplErr, setTplErr] = useState(""); const [picked, setPicked] = useState<TemplateInfo | null>(null);
   useEffect(() => { api.templates().then(setTpls).catch(e => setTplErr(e.message)); }, []);
   const pick = (key: string) => {
@@ -34,7 +35,7 @@ export default function Composer({ onDone, initialName = "", initialIds = [] }: 
     try {
       let id = createdId;
       if (!id) {
-        const payload: NewCampaign = { name: name.trim(), template_name: tpl.trim(), template_language_code: langCode, language: langKn ? "kn" : "en", category, template_params: params, ...(mediaUrl ? { media_url: mediaUrl, media_type: mediaType } : {}), ...(when ? { scheduled_at: new Date(when).toISOString() } : {}) };
+        const payload: NewCampaign = { name: name.trim(), template_name: tpl.trim(), template_language_code: langCode, language: langKn ? "kn" : "en", category, template_params: params, ...(sender ? { sender_phone_number_id: sender } : {}), ...(mediaUrl ? { media_url: mediaUrl, media_type: mediaType } : {}), ...(when ? { scheduled_at: new Date(when).toISOString() } : {}) };
         id = (await api.createCampaign(payload)).id; setCreatedId(id);
       }
       await api.prepare(id, [...sel]); onDone();
@@ -60,6 +61,7 @@ export default function Composer({ onDone, initialName = "", initialIds = [] }: 
             <label className="field"><span>Template language code</span><input className="input phone" list="langs" value={langCode} onChange={e => setLangCode(e.target.value)} /><datalist id="langs"><option value="en_US" /><option value="en" /><option value="kn" /></datalist><span className="hint">Must match the approved template exactly (hello_world is en_US).</span></label>
           </div>
           <div className="grid2">
+            <SenderPicker value={sender} onChange={setSender} />
             <label className="field"><span>Category (as approved by Meta)</span><select className="input" value={category} onChange={e => setCategory(e.target.value as "MARKETING" | "UTILITY")}><option value="MARKETING">Marketing</option><option value="UTILITY">Utility</option></select></label>
             <label className="field"><span>Schedule (optional, your local time)</span><input className="input" type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} /></label>
           </div>

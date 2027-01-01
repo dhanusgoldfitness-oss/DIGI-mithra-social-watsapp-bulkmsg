@@ -3,6 +3,7 @@ import { Copy, Eye, Plus, Send, Trash2 } from "lucide-react";
 import { api, type DateContact, type ParamSpec, type Rule, type TemplateInfo } from "./api";
 import { consentKey } from "./Contacts";
 import { Chip, Err, fmt } from "./ui";
+import SenderPicker from "./Sender";
 
 const Head = ({ eyebrow, title, sub }: { eyebrow: string; title: string; sub: string }) =>
   <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p className="sub">{sub}</p></div></div>;
@@ -48,14 +49,14 @@ export function DatesPage({ kind, onSend }: { kind: "birthday" | "renewal"; onSe
 export function AutomationPage() {
   const [engine, setEngine] = useState(false); const [dry, setDry] = useState(true); const [rules, setRules] = useState<Rule[]>([]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(true);
   const [tpls, setTpls] = useState<TemplateInfo[]>([]); const [open, setOpen] = useState(false);
-  const [name, setName] = useState(""); const [kind, setKind] = useState<"birthday" | "renewal">("birthday"); const [pick, setPick] = useState(""); const [audience, setAudience] = useState<"language" | "all">("language"); const [days, setDays] = useState(7); const [params, setParams] = useState<ParamSpec[]>([]);
+  const [name, setName] = useState(""); const [kind, setKind] = useState<"birthday" | "renewal">("birthday"); const [pick, setPick] = useState(""); const [audience, setAudience] = useState<"language" | "all">("language"); const [days, setDays] = useState(7); const [sender, setSender] = useState(""); const [params, setParams] = useState<ParamSpec[]>([]);
   const [prev, setPrev] = useState<Record<string, string>>({});
   const load = () => { setBusy(true); api.automation().then(r => { setEngine(r.engine_on); setDry(r.dry_run); setRules(r.data); }).catch(e => setErr(e.message)).finally(() => setBusy(false)); };
   useEffect(() => { load(); api.templates().then(setTpls).catch(() => {}); }, []);
   const tpl = tpls.find(t => `${t.name}|${t.language}` === pick);
   const choose = (v: string) => { setPick(v); const t = tpls.find(x => `${x.name}|${x.language}` === v); setParams(t ? Array.from({ length: t.body_params }, (_, i) => (i === 0 ? { source: "contact_name" as const, fallback: "there" } : { source: "static" as const, value: "" })) : []); };
   const valid = name.trim().length >= 3 && !!tpl && params.every(p => p.source === "contact_name" || p.value.trim());
-  const create = () => { if (!tpl) return; setErr(""); api.createRule({ name: name.trim(), kind, template_name: tpl.name, template_language_code: tpl.language, language: tpl.language.startsWith("kn") ? "kn" : "en", audience, template_params: params, days_before: kind === "renewal" ? days : 0 })
+  const create = () => { if (!tpl) return; setErr(""); api.createRule({ name: name.trim(), kind, template_name: tpl.name, template_language_code: tpl.language, language: tpl.language.startsWith("kn") ? "kn" : "en", audience, template_params: params, days_before: kind === "renewal" ? days : 0, ...(sender ? { sender_phone_number_id: sender } : {}) })
     .then(() => { setOpen(false); setName(""); setPick(""); setAudience("language"); setParams([]); load(); }).catch(e => setErr(e.message)); };
   const toggle = (r: Rule) => { if (!r.enabled && !confirm(`Turn on “${r.name}”?\n\nWhen the automation engine is running, matching opted-in contacts will be messaged automatically between 9am and 8pm.`)) return; api.toggleRule(r.id, !r.enabled).then(load).catch(e => setErr(e.message)); };
   const preview = (r: Rule) => api.previewRule(r.id).then(p => setPrev(v => ({ ...v, [r.id]: `${p.would_send} would be messaged now${p.already_sent ? `, ${p.already_sent} already done` : ""}${p.over_limit ? " (over the safety limit, would be skipped)" : ""}${p.sample.length ? ": " + p.sample.map(s => s.display_name || s.phone_e164).join(", ") : ""}` }))).catch(e => setErr(e.message));
@@ -69,6 +70,7 @@ export function AutomationPage() {
       <div className="grid2"><label className="field"><span>When</span><select className="input" value={kind} onChange={e => setKind(e.target.value as "birthday" | "renewal")}><option value="birthday">On the contact’s birthday</option><option value="renewal">Before membership ends</option></select></label>
         {kind === "renewal" && <label className="field"><span>Days before expiry</span><input className="input" type="number" min={0} max={60} value={days} onChange={e => setDays(Number(e.target.value))} /></label>}</div>
       <label className="field"><span>Approved template (its language decides who receives it)</span><select className="input" value={pick} onChange={e => choose(e.target.value)}><option value="">Choose a template…</option>{tpls.map(t => <option key={t.name + t.language} value={`${t.name}|${t.language}`} disabled={!!t.unsupported}>{t.name} · {t.language}{t.unsupported ? " (not supported)" : ""}</option>)}</select></label>
+      <SenderPicker value={sender} onChange={setSender} />
       {tpl && <div className="cell-sub" style={{ whiteSpace: "pre-wrap" }}>{tpl.body}</div>}
       <label className="field"><span>Who receives it</span><select className="input" value={audience} onChange={e => setAudience(e.target.value as "language" | "all")}><option value="language">Only contacts whose language matches the template</option><option value="all">Everyone opted in (for a template with English and Kannada together)</option></select></label>
       {params.map((p, i) => <div key={i} className="grid2"><label className="field"><span>{`{{${i + 1}}}`}</span><select className="input" value={p.source} onChange={e => setParams(v => v.map((x, j) => (j === i ? (e.target.value === "static" ? { source: "static", value: "" } : { source: "contact_name", fallback: "there" }) : x)))}><option value="contact_name">Contact’s name</option><option value="static">Fixed text</option></select></label>

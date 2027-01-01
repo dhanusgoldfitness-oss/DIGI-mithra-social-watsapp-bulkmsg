@@ -16,13 +16,14 @@ export type Label = { id: string; name: string; kind: "group" | "tag"; count: nu
 export type Funnel = { recipients: number; sent: number; delivered: number; read: number; failed: number; suppressed: number };
 export type Analytics = { days: number; totals: Funnel; daily: { date: string; sent: number }[]; campaigns: (Funnel & { id: string; name: string; template_name: string; created_at: string })[]; failures: { reason: string; count: number }[]; hidden_test_campaigns: number; optouts: number; replies: number };
 export type DateContact = { id: string; display_name: string; phone_e164: string; language: "en" | "kn"; whatsapp_opt_in: boolean; opted_out_at: string | null; birth_date: string | null; membership_expires_on: string | null };
-export type Rule = { id: string; name: string; kind: "birthday" | "renewal"; template_name: string; template_language_code: string; language: "en" | "kn"; audience?: "language" | "all"; template_params: ParamSpec[]; days_before: number; enabled: boolean; last_run_at: string | null; last_result: string | null };
-export type NewRule = Pick<Rule, "name" | "kind" | "template_name" | "template_language_code" | "language" | "audience" | "template_params" | "days_before">;
+export type Rule = { id: string; name: string; kind: "birthday" | "renewal"; template_name: string; template_language_code: string; language: "en" | "kn"; audience?: "language" | "all"; template_params: ParamSpec[]; days_before: number; sender_phone_number_id?: string | null; enabled: boolean; last_run_at: string | null; last_result: string | null };
+export type NewRule = Pick<Rule, "name" | "kind" | "template_name" | "template_language_code" | "language" | "audience" | "template_params" | "days_before"> & { sender_phone_number_id?: string };
 export type Suppressed = { id: string; phone_e164: string; reason: string; created_at: string };
 export type SystemStatus = { checked_at: string; dry_run: boolean; graph_version: string; sender_phone_number_id: string | null; config: { access_token: boolean; app_secret: boolean; verify_token: boolean; business_account_id: boolean };
   database: { ok: boolean; ms?: number; error?: string }; redis: { ok: boolean; ms?: number; error?: string }; queue: { ok: boolean; counts?: Record<string, number>; error?: string }; worker: { ok: boolean | null; count?: number }; last_webhook: { event_type: string; received_at: string } | null };
 export type ParamSpec = { source: "contact_name"; fallback?: string } | { source: "static"; value: string };
-export type NewCampaign = { name: string; template_name: string; template_language_code: string; language: "en" | "kn"; category: "MARKETING" | "UTILITY"; template_params: ParamSpec[]; media_url?: string; media_type?: string; scheduled_at?: string };
+export type Senders = { default_id: string | null; data: { id: string; display: string; name: string | null; quality: string | null; verified: boolean }[] };
+export type NewCampaign = { name: string; template_name: string; template_language_code: string; language: "en" | "kn"; category: "MARKETING" | "UTILITY"; template_params: ParamSpec[]; sender_phone_number_id?: string; media_url?: string; media_type?: string; scheduled_at?: string };
 export type ImportResult = { rows: number; inserted: number; duplicates: number; details_updated?: number; details_errors?: number; invalid: number; no_consent: number; invalid_rows: { row: number; reason: string }[]; no_consent_rows: { row: number; reason: string }[] };
 
 async function token(): Promise<string> {
@@ -79,6 +80,7 @@ const demoDeliveries: Delivery[] = [
 ];
 
 export const api = {
+  senders: () => (DEMO ? Promise.resolve<Senders>({ default_id: "1", data: [{ id: "1", display: "+91 97400 18911", name: "Gold Fitness Kengeri", quality: "GREEN", verified: true }] }) : call<Senders>("/api/senders")),
   templates: () => (DEMO ? Promise.resolve(demoTemplates) : call<TemplateInfo[]>("/api/templates")),
   me: () => (DEMO ? Promise.resolve({ owner_id: "demo", role: "owner" }) : call<{ owner_id: string }>("/api/me")),
   contacts: (page = 0, limit = 100, q = "", sort: "recent" | "gym" = "recent") => (DEMO ? Promise.resolve((() => { const t = q.trim().toLowerCase(); let d = t ? demoContacts.filter(c => (c.display_name + c.phone_e164 + (c.gym_member_id ?? "")).toLowerCase().includes(t)) : demoContacts; if (sort === "gym") d = [...d].sort((a, b) => (Number(a.gym_member_id) || 1e9) - (Number(b.gym_member_id) || 1e9)); return { data: d, total: d.length, page, limit }; })()) : call<{ data: Contact[]; total: number; page: number; limit: number }>(`/api/contacts?page=${page}&limit=${limit}${q.trim() ? "&q=" + encodeURIComponent(q.trim()) : ""}${sort === "gym" ? "&sort=gym" : ""}`)),
