@@ -4,7 +4,7 @@ import {
   Activity, BarChart3, Bell, Cake, CalendarClock, CalendarDays, CheckCircle2,
   ChevronRight, CircleHelp, ContactRound, Database, FileUp, FileText, FolderOpen,
   Gauge, Image, Menu, Search, LayoutDashboard, LogOut, MessageCircle, MessagesSquare, Plug,
-  RefreshCw, Send, Settings, ShieldCheck, Sparkles, Tags, Users, Workflow,
+  RefreshCw, Send, Settings, Smartphone, ShieldCheck, Sparkles, Tags, Users, Workflow,
   type LucideIcon
 } from "lucide-react";
 import { api, DEMO, supabase, type Campaign } from "./api";
@@ -14,13 +14,14 @@ import Composer from "./Composer";
 import { Err, Stat, fmt } from "./ui";
 import { LabelsPage } from "./Labels";
 import { AssistantPage, AutomationPage, DatesPage } from "./Phase3";
+import { NumbersPage } from "./Numbers";
 import { ConnectionPage, ConsentPage, DeliveryPage, HealthPage, ImportPage, AnalyticsPage, ConversationsPage, InboxPage, LogsPage, MediaPage, OffersPage, ScheduledPage, SettingsPage, TemplatesPage } from "./Screens";
 
 type Tab =
   | "overview" | "analytics" | "contacts" | "import" | "groups" | "segments" | "consent"
   | "new" | "campaigns" | "scheduled" | "templates" | "media" | "conversations"
   | "inbox" | "delivery" | "automation" | "birthdays" | "renewals" | "offers"
-  | "ai" | "connection" | "health" | "logs" | "settings";
+  | "ai" | "numbers" | "connection" | "health" | "logs" | "settings";
 
 type NavItem = { id: Tab; label: string; icon: LucideIcon; description: string; ready?: boolean; phase?: 2 | 3 };
 type NavGroup = { label: string; items: NavItem[] };
@@ -57,6 +58,7 @@ const groups: NavGroup[] = [
     { id: "ai", label: "AI campaign assistant", icon: Sparkles, description: "Prepare Kannada and English campaign copy for owner review.", ready: true }
   ]},
   { label: "System", items: [
+    { id: "numbers", label: "WhatsApp numbers", icon: Smartphone, description: "Add and manage the WhatsApp numbers you send from.", ready: true },
     { id: "connection", label: "WhatsApp API", icon: Plug, description: "Inspect the Meta WhatsApp connection and template configuration.", ready: true },
     { id: "health", label: "System health", icon: Activity, description: "Inspect API, database, Redis and worker health.", ready: true },
     { id: "logs", label: "Activity & audit logs", icon: Gauge, description: "Review owner actions and campaign activity.", ready: true },
@@ -152,6 +154,7 @@ function Home({email}:{email:string}) {
         {tab==="logs"&&<LogsPage/>}
         {tab==="delivery"&&<DeliveryPage/>}
         {tab==="scheduled"&&<ScheduledPage go={t=>setTab(t)}/>}
+        {tab==="numbers"&&<NumbersPage/>}
         {tab==="connection"&&<ConnectionPage/>}
         {tab==="health"&&<HealthPage/>}
         {tab==="settings"&&<SettingsPage email={email}/>}

@@ -76,6 +76,50 @@ app.get("/api/senders",auth,async(_req:AuthRequest,res)=>{
  try{const list=await listSenders();res.json({default_id:def,data:list??[]});}
  catch(e:any){res.status(502).json({error:"Could not load your WhatsApp numbers",detail:e.message});}
 });
+/* ---- WhatsApp numbers: list, add (SMS/voice code), register, remove. Calls Meta's official Cloud API only. ---- */
+const gv=()=>process.env.META_GRAPH_VERSION??"v23.0";
+async function graphPost(path:string,body:Record<string,unknown>){
+ const r=await fetch(`https://graph.facebook.com/${gv()}/${path}`,{method:"POST",headers:{authorization:`Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,"content-type":"application/json"},body:JSON.stringify(body)});
+ const j:any=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j?.error?.error_user_msg??j?.error?.message??`WhatsApp error ${r.status}`);
+ return j;
+}
+app.get("/api/numbers",auth,async(_req:AuthRequest,res)=>{
+ const wabaId=process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,token=process.env.WHATSAPP_ACCESS_TOKEN;
+ if(!wabaId||!token)return res.status(503).json({error:"Set WHATSAPP_BUSINESS_ACCOUNT_ID and WHATSAPP_ACCESS_TOKEN first."});
+ try{
+  const r=await fetch(`https://graph.facebook.com/${gv()}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status,name_status,status,messaging_limit_tier&limit=50`,{headers:{authorization:`Bearer ${token}`}});
+  const j:any=await r.json();if(!r.ok)return res.status(502).json({error:"Could not load numbers",detail:j?.error?.message});
+  res.json({default_id:process.env.WHATSAPP_PHONE_NUMBER_ID??null,data:(j.data??[]).map((n:any)=>({id:String(n.id),display:n.display_phone_number,name:n.verified_name??null,quality:n.quality_rating??null,verified:n.code_verification_status==="VERIFIED",status:n.status??null,name_status:n.name_status??null,limit:n.messaging_limit_tier??null}))});
+ }catch(e:any){res.status(502).json({error:"Could not reach WhatsApp",detail:e.message});}
+});
+const numIdSchema=z.object({id:z.string().regex(/^\d{5,30}$/)});
+app.post("/api/numbers/add",auth,async(req:AuthRequest,res)=>{
+ const p=z.object({country_code:z.string().regex(/^\d{1,4}$/),phone:z.string().regex(/^\d{6,14}$/),name:z.string().trim().min(3).max(60)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Enter the country code, the number (digits only) and the business name shown on WhatsApp"});
+ if(!process.env.WHATSAPP_BUSINESS_ACCOUNT_ID||!process.env.WHATSAPP_ACCESS_TOKEN)return res.status(503).json({error:"WhatsApp is not configured"});
+ try{const j=await graphPost(`${process.env.WHATSAPP_BUSINESS_ACCOUNT_ID}/phone_numbers`,{cc:p.data.country_code,phone_number:p.data.phone,verified_name:p.data.name});res.status(201).json({id:String(j.id)});}
+ catch(e:any){res.status(400).json({error:e.message});}
+});
+app.post("/api/numbers/request-code",auth,async(req:AuthRequest,res)=>{
+ const p=numIdSchema.extend({method:z.enum(["SMS","VOICE"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid request"});
+ try{await graphPost(`${p.data.id}/request_code`,{code_method:p.data.method,language:"en_US"});res.json({sent:true});}catch(e:any){res.status(400).json({error:e.message});}
+});
+app.post("/api/numbers/verify",auth,async(req:AuthRequest,res)=>{
+ const p=numIdSchema.extend({code:z.string().regex(/^\d{6}$/)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Enter the 6-digit code"});
+ try{await graphPost(`${p.data.id}/verify_code`,{code:p.data.code});res.json({verified:true});}catch(e:any){res.status(400).json({error:e.message});}
+});
+app.post("/api/numbers/register",auth,async(req:AuthRequest,res)=>{
+ const p=numIdSchema.extend({pin:z.string().regex(/^\d{6}$/)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Choose a 6-digit PIN"});
+ try{await graphPost(`${p.data.id}/register`,{messaging_product:"whatsapp",pin:p.data.pin});res.json({registered:true});}catch(e:any){res.status(400).json({error:e.message});}
+});
+app.post("/api/numbers/remove",auth,async(req:AuthRequest,res)=>{
+ const p=numIdSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid request"});
+ if(p.data.id===process.env.WHATSAPP_PHONE_NUMBER_ID)return res.status(400).json({error:"This is the default sending number set in the server. It cannot be removed here."});
+ const used=await supabase.from("gfk_campaigns").select("id",{count:"exact",head:true}).eq("owner_id",req.ownerId!).eq("sender_phone_number_id",p.data.id).in("status",["ready","scheduled","processing"]);
+ if((used.count??0)>0)return res.status(409).json({error:"A campaign that is waiting or sending uses this number. Wait for it to finish first."});
+ try{await graphPost(`${p.data.id}/deregister`,{});res.json({removed:true});}catch(e:any){res.status(400).json({error:e.message});}
+});
 const addContactSchema=z.object({name:z.string().trim().max(120).optional().default(""),phone:z.string().min(5).max(30),language:z.enum(["en","kn"]).optional().default("en"),opt_in:z.literal(true,{error:"Opt-in must be confirmed"}),consent_source:z.string().trim().min(3).max(200),gym_member_id:z.string().trim().max(40).optional(),plan_name:z.string().trim().max(120).optional()});
 app.post("/api/contacts",auth,async(req:AuthRequest,res)=>{
  const p=addContactSchema.safeParse(req.body);

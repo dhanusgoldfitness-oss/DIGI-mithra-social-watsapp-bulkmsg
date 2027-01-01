@@ -4,7 +4,7 @@ import { api, DEMO, type Campaign, type Contact, type Analytics, type ActivityEv
 import { ImportPanel, consentKey } from "./Contacts";
 import { Chip, Err, Stat, fmt, when } from "./ui";
 
-const Head = ({ eyebrow, title, sub, right }: { eyebrow: string; title: string; sub: string; right?: React.ReactNode }) =>
+export const Head = ({ eyebrow, title, sub, right }: { eyebrow: string; title: string; sub: string; right?: React.ReactNode }) =>
   <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p className="sub">{sub}</p></div>{right}</div>;
 const when2 = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 
