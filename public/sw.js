@@ -19,6 +19,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return; // API + Supabase + Meta: network only
+  if (req.mode === "navigate" && url.pathname !== "/") return; // /privacy/, /terms/ etc: plain network, never cached as the app shell
   if (req.mode === "navigate") {
     // Always try the network first so a new deploy shows up at once; fall back to the cached shell offline.
     e.respondWith(fetch(req).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put("/", copy)); return r; })

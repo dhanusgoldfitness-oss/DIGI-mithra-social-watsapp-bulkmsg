@@ -96,6 +96,7 @@ function Login() {
       <Err msg={err}/>
       <button className="btn" disabled={busy||!configured} style={{justifyContent:"center"}}>{busy?"Signing in…":"Sign in"}</button>
     </form>
+    <p className="legal-links"><a href="/privacy/">Privacy Policy</a> · <a href="/terms/">Terms of Service</a></p>
   </div>;
 }
 
