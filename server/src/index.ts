@@ -20,6 +20,7 @@ import { Redis as IORedis } from "ioredis";
 import {z} from "zod";
 import "./worker.js";
 import {countBodyParams} from "./template.js";
+import {chunks} from "./chunks.js";
 
 const required=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","WHATSAPP_ACCESS_TOKEN","WHATSAPP_PHONE_NUMBER_ID","WHATSAPP_VERIFY_TOKEN","WHATSAPP_APP_SECRET","REDIS_URL","OWNER_USER_ID"];
 for(const key of required) if(!process.env[key]) console.warn(`Missing environment variable: ${key}`);
@@ -32,6 +33,7 @@ const redis=new IORedis(process.env.REDIS_URL!,{maxRetriesPerRequest:null});
 const queue=new Queue("gfk-whatsapp-delivery",{connection:redis});
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:1}});
 type AuthRequest=Request&{ownerId?:string};
+
 async function auth(req:AuthRequest,res:Response,next:NextFunction){
  const token=req.header("authorization")?.replace(/^Bearer\s+/i,"");
  if(!token)return res.status(401).json({error:"Missing bearer token"});
@@ -159,9 +161,13 @@ app.post("/api/contacts/update",auth,async(req:AuthRequest,res)=>{
 app.post("/api/contacts/delete",auth,async(req:AuthRequest,res)=>{
  const p=z.object({ids:z.array(z.string().uuid()).min(1).max(500)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Choose 1 to 500 contacts"});
- const {data,error}=await supabase.from("gfk_contacts").delete().eq("owner_id",req.ownerId!).in("id",p.data.ids).select("id");
- if(error)return res.status(500).json({error:error.message});
- res.json({deleted:(data??[]).length});
+ let deleted=0;
+ for(const part of chunks(p.data.ids)){
+  const {data,error}=await supabase.from("gfk_contacts").delete().eq("owner_id",req.ownerId!).in("id",part).select("id");
+  if(error)return res.status(500).json({error:error.message,deleted});
+  deleted+=(data??[]).length;
+ }
+ res.json({deleted});
 });
 app.get("/api/suppression",auth,async(req:AuthRequest,res)=>{
  const {data,error}=await supabase.from("gfk_suppression_list").select("id,phone_e164,reason,created_at").eq("owner_id",req.ownerId!).order("created_at",{ascending:false}).limit(500);
@@ -259,12 +265,12 @@ app.post("/api/labels/members",auth,async(req:AuthRequest,res)=>{
  if(!p.success)return res.status(400).json({error:"Choose a label and 1 to 500 contacts"});
  const {data:label}=await supabase.from("gfk_labels").select("id").eq("owner_id",req.ownerId!).eq("id",p.data.label_id).maybeSingle();
  if(!label)return res.status(404).json({error:"Label not found"});
- const {data:mine,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).in("id",p.data.contact_ids);
- if(ce)return res.status(500).json({error:ce.message});
- const ids=(mine??[]).map(c=>c.id);if(!ids.length)return res.json({changed:0});
+ const mine:{id:string}[]=[];
+ for(const part of chunks(p.data.contact_ids)){const {data:m,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).in("id",part);if(ce)return res.status(500).json({error:ce.message});mine.push(...(m??[]));}
+ const ids=mine.map(c=>c.id);if(!ids.length)return res.json({changed:0});
  const r=p.data.action==="add"
   ?await supabase.from("gfk_contact_labels").upsert(ids.map(contact_id=>({label_id:p.data.label_id,contact_id})),{onConflict:"label_id,contact_id",ignoreDuplicates:true})
-  :await supabase.from("gfk_contact_labels").delete().eq("label_id",p.data.label_id).in("contact_id",ids);
+  :await (async()=>{for(const part of chunks(ids)){const x=await supabase.from("gfk_contact_labels").delete().eq("label_id",p.data.label_id).in("contact_id",part);if(x.error)return x;}return {error:null};})();
  if(r.error)return res.status(500).json({error:r.error.message});res.json({changed:ids.length});
 });
 /** Contacts who can be messaged now, optionally limited to a language and to any of some labels. */
@@ -469,8 +475,13 @@ app.post("/api/campaigns/:id/prepare",auth,async(req:AuthRequest,res)=>{
  if(campaign.status!=="draft")return res.status(409).json({error:"Only draft campaigns can be prepared"});
  const contactIds=req.body?.contact_ids;
  if(!Array.isArray(contactIds)||contactIds.length<1||contactIds.length>10000||contactIds.some((id:unknown)=>typeof id!=="string"))return res.status(400).json({error:"Provide 1 to 10,000 explicitly selected contact_ids"});
- const {data:contacts,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).in("id",contactIds);
- if(ce)return res.status(500).json({error:ce.message});if(!contacts?.length)return res.status(400).json({error:"No eligible opted-in contacts"});if(contacts.length!==new Set(contactIds).size)return res.status(400).json({error:"Some selected contacts are invalid, duplicated, opted out or not opted in"});
+ /* Look the ids up in small chunks: one query with ~1,000 ids makes a URL too long for the database gateway. */
+ const contacts:{id:string}[]=[];
+ for(let i=0;i<contactIds.length;i+=100){
+  const {data:part,error:ce}=await supabase.from("gfk_contacts").select("id").eq("owner_id",req.ownerId!).eq("whatsapp_opt_in",true).is("opted_out_at",null).in("id",contactIds.slice(i,i+100));
+  if(ce)return res.status(500).json({error:ce.message});contacts.push(...(part??[]));
+ }
+ if(!contacts.length)return res.status(400).json({error:"No eligible opted-in contacts"});if(contacts.length!==new Set(contactIds).size)return res.status(400).json({error:"Some selected contacts are invalid, duplicated, opted out or not opted in"});
  const recipients=contacts.map(c=>({owner_id:req.ownerId,campaign_id:campaign.id,contact_id:c.id,status:"queued"}));
  for(let i=0;i<recipients.length;i+=500){const {error}=await supabase.from("gfk_campaign_recipients").insert(recipients.slice(i,i+500));if(error)return res.status(500).json({error:error.message});}
  const {error:ue}=await supabase.from("gfk_campaigns").update({status:campaign.scheduled_at?"scheduled":"ready",recipient_count:recipients.length}).eq("id",campaign.id).eq("owner_id",req.ownerId!);
@@ -514,6 +525,8 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
  const expected="sha256="+crypto.createHmac("sha256",process.env.WHATSAPP_APP_SECRET).update(raw).digest("hex");
  const a=Buffer.from(signature),b=Buffer.from(expected);
  if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.sendStatus(401);
+ res.sendStatus(200); // acknowledge at once: a big send produces many status updates and Meta retries slow replies
+ try{
  const payload:any=req.body;
  const changes=payload?.entry?.flatMap((e:any)=>e.changes??[])??[];
  for(const change of changes){
@@ -544,6 +557,6 @@ app.post("/webhooks/whatsapp",async(req,res)=>{
    }
   }
  }
- res.sendStatus(200);
+ }catch(e:any){console.error("Webhook processing failed:",e?.message);}
 });
 app.listen(Number(process.env.PORT??8080),"0.0.0.0",()=>console.log("GFK WhatsApp Sender API listening"));
